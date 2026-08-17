@@ -1022,9 +1022,13 @@
      The panel inside is absolutely positioned, so the status column
      contributes nothing to the row height — it can only ever match the
      invoice, never exceed it. Overflow is absorbed by .hist-scroll. */
+  /* Floor is tall enough for header + current status + a 6-stage progress
+     list + the history heading, so the panel is never cropped — including
+     when the parcel has no invoice and the right column is just a short
+     empty-state message. */
   .track-status-wrap {
     position: relative;
-    min-height: 460px;
+    min-height: 680px;
   }
   .track-status {
     position: absolute;

@@ -1,18 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, Download } from "lucide-react";
+import { ArrowLeft, Download, Package } from "lucide-react";
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
 import Ticker from "@/components/site/ticker";
+import { WhatsApp } from "@/components/site/icons";
+import { getCookie, sendMetaEvent } from "@/lib/meta-client";
 import { QRCodeSVG } from "qrcode.react";
 import { HistoryAccordion } from "@/components/parcel/history-accordion";
 import { StatusProgress } from "@/components/parcel/status-progress";
 import { getSiteUrl } from "@/lib/site";
-import { formatWeight, toKg } from "@/lib/weight";
+import { chargeableWeight, formatWeight, toKg } from "@/lib/weight";
 import {
   supabase,
   type Parcel,
@@ -31,9 +33,13 @@ const formatShortDate = (iso: string) => {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${String(d.getFullYear()).slice(-2)}`;
 };
 
-export default function TrackResultPage() {
+function TrackResultView() {
   const params = useParams<{ id: string }>();
   const id = params.id;
+
+  // ?preview=1 strips the site chrome so the page can be embedded in the
+  // admin's preview modal as just the invoice document.
+  const preview = useSearchParams().get("preview") === "1";
 
   const [parcel, setParcel] = useState<Parcel | null>(null);
   const [invoice, setInvoice] = useState<ParcelInvoice | null>(null);
@@ -90,8 +96,10 @@ export default function TrackResultPage() {
     })();
   }, [id]);
 
-  // rate_per_kg is per KILO — convert lb/oz weights before pricing
-  const billableKg = parcel ? toKg(parcel.weight, parcel.weight_unit) : null;
+  // Freight bills on the GREATER of actual vs dimensional weight, then
+  // converts to kg because rate_per_kg is per kilo.
+  const chargeable = chargeableWeight(parcel?.weight, parcel?.dim_weight);
+  const billableKg = toKg(chargeable.value, parcel?.weight_unit);
   const rate = invoice?.rate_per_kg ?? null;
   const freightAmount = rate != null && billableKg != null ? rate * billableKg : null;
 
@@ -110,16 +118,26 @@ export default function TrackResultPage() {
 
   return (
     <>
-      <div className="print:hidden">
-        <Ticker />
-        <Navigation />
-      </div>
+      {!preview && (
+        <div className="print:hidden">
+          <Ticker />
+          <Navigation />
+        </div>
+      )}
       <main className="min-h-screen bg-background text-foreground">
         {/* wider than the default .wrap so the invoice column can hold a
             full 794px (A4 at 96dpi) and preview 1:1 with the printed page */}
-        <div className="wrap max-w-[1320px] py-10 space-y-8 print:p-0 print:max-w-none">
+        <div
+          className={`wrap space-y-8 print:p-0 print:max-w-none ${
+            preview ? "max-w-none px-0 py-0" : "max-w-[1320px] py-10"
+          }`}
+        >
           {/* Screen-only controls */}
-          <div className="print:hidden flex items-center justify-between gap-4 flex-wrap">
+          <div
+            className={`print:hidden items-center justify-between gap-4 flex-wrap ${
+              preview ? "hidden" : "flex"
+            }`}
+          >
             <Link
               href="/track"
               className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.1em] text-ink-soft hover:text-gold transition-colors"
@@ -141,16 +159,69 @@ export default function TrackResultPage() {
             </p>
           )}
 
+          {/* Not-found and load-failure are different problems, so they get
+              different messages and different next steps. */}
           {!loading && (error || !parcel) && (
-            <p className="text-center font-mono text-xs uppercase tracking-[0.1em] text-[#ff8a8a] py-16">
-              {error || "No parcel found for this tracking number."}
-            </p>
+            <div className="panel max-w-2xl mx-auto px-8 py-14 text-center">
+              <Package className="h-12 w-12 mx-auto mb-5 text-line-2" />
+              <h1 className="text-2xl font-semibold mb-3">
+                {error ? "Couldn't load this shipment" : "Shipment not found"}
+              </h1>
+
+              {error ? (
+                <>
+                  <p className="text-ink-soft mb-3 max-w-md mx-auto">
+                    Something went wrong while looking this up. Please try again in a
+                    moment — if it keeps happening, message us and we&apos;ll check it
+                    manually.
+                  </p>
+                  <p className="font-mono text-[0.7rem] text-[#ff8a8a] mb-8 break-words">
+                    {error}
+                  </p>
+                </>
+              ) : (
+                <p className="text-ink-soft mb-8 max-w-md mx-auto">
+                  We couldn&apos;t find a shipment with the number{" "}
+                  <span className="font-mono text-gold break-all">{id}</span>. Check it
+                  against your booking confirmation — tracking numbers look like{" "}
+                  <span className="font-mono text-ink">DEX0802601</span>. You can also
+                  search by the phone number on the booking.
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-3 justify-center">
+                <Link href="/track" className="btn btn-primary">
+                  Try another number
+                </Link>
+                <a
+                  href={`https://wa.me/923328884396?text=${encodeURIComponent(
+                    `Hello Dexter Logistics! I can't find my shipment ${id}. Can you check it for me?`,
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-out"
+                  onClick={() => {
+                    void sendMetaEvent({
+                      event_name: "Contact",
+                      user_data: { fbp: getCookie("_fbp"), fbc: getCookie("_fbc") },
+                      custom_data: {
+                        channel: "whatsapp",
+                        placement: error ? "track_id_error" : "track_id_not_found",
+                      },
+                    });
+                  }}
+                >
+                  <WhatsApp className="ico" width={16} height={16} />
+                  Ask us to check
+                </a>
+              </div>
+            </div>
           )}
 
           {!loading && parcel && (
-            <div className="track-grid">
+            <div className={preview ? "" : "track-grid"}>
               {/* ── Status column (screen only) ─────────────────────── */}
-              <div className="track-status-wrap print:hidden">
+              <div className={`track-status-wrap print:hidden ${preview ? "hidden" : ""}`}>
               <aside className="track-status">
                 <div className="hd">
                   <span className="k">Tracking ID</span>
@@ -211,11 +282,18 @@ export default function TrackResultPage() {
               </div>
 
               {/* ── Invoice column (this is what prints/downloads) ──── */}
-              <div>
+              <div className="h-full">
               {!invoice ? (
-                <p className="print:hidden border border-line-2 bg-navy-2 font-mono text-xs uppercase tracking-[0.1em] text-ink-soft text-center py-8">
-                  No invoice has been created for this parcel yet.
-                </p>
+                <div className="print:hidden h-full min-h-[680px] flex flex-col items-center justify-center gap-3 border border-line-2 bg-navy-2 px-6 py-10 text-center">
+                  <Package className="h-10 w-10 text-line-2" />
+                  <p className="font-display text-xl font-semibold text-ink">
+                    No invoice yet
+                  </p>
+                  <p className="font-mono text-xs uppercase tracking-[0.1em] text-ink-soft max-w-xs">
+                    This shipment hasn&apos;t been invoiced. Tracking and status are
+                    available on the left.
+                  </p>
+                </div>
               ) : (
                 <div className={styles.container}>
                   <div className={styles.header}>
@@ -305,13 +383,34 @@ export default function TrackResultPage() {
                     </thead>
                     <tbody>
                       <tr>
-                        <td>{invoice.description_of_goods || "—"}</td>
-                        <td className={styles.textCenter}>
-                            {formatWeight(parcel.weight, parcel.weight_unit)}
-                          </td>
-                        <td className={styles.textCenter}>
-                            {formatWeight(parcel.dim_weight, parcel.weight_unit)}
-                          </td>
+                        <td>
+                          {invoice.description_of_goods || "—"}
+                          {chargeable.basis && (
+                            <span className={styles.chargeNote}>
+                              Charged on{" "}
+                              {chargeable.basis === "dim" ? "dimensional" : "actual"} weight
+                              {" — "}
+                              {formatWeight(chargeable.value, parcel.weight_unit)}
+                              {parcel.weight_unit !== "kg" && billableKg != null
+                                ? ` (${billableKg.toFixed(2)} kg)`
+                                : ""}
+                            </span>
+                          )}
+                        </td>
+                        <td
+                          className={`${styles.textCenter} ${
+                            chargeable.basis === "actual" ? styles.chargedCell : ""
+                          }`}
+                        >
+                          {formatWeight(parcel.weight, parcel.weight_unit)}
+                        </td>
+                        <td
+                          className={`${styles.textCenter} ${
+                            chargeable.basis === "dim" ? styles.chargedCell : ""
+                          }`}
+                        >
+                          {formatWeight(parcel.dim_weight, parcel.weight_unit)}
+                        </td>
                         <td className={styles.textRight}>{pkr(rate)}</td>
                         <td className={styles.textRight}>{pkr(freightAmount)}</td>
                       </tr>
@@ -386,9 +485,25 @@ export default function TrackResultPage() {
           )}
         </div>
       </main>
-      <div className="print:hidden">
-        <Footer />
-      </div>
+      {!preview && (
+        <div className="print:hidden">
+          <Footer />
+        </div>
+      )}
     </>
+  );
+}
+
+export default function TrackResultPage() {
+  return (
+    <Suspense
+      fallback={
+        <p className="text-center font-mono text-xs uppercase tracking-[0.1em] text-ink-soft py-20">
+          Loading…
+        </p>
+      }
+    >
+      <TrackResultView />
+    </Suspense>
   );
 }

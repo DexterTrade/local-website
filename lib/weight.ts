@@ -32,6 +32,29 @@ export const toKg = (value: number | null | undefined, unit: WeightUnit | null |
   return value * TO_KG[u];
 };
 
+export type ChargeBasis = "actual" | "dim" | null;
+
+/**
+ * Chargeable weight — freight is billed on whichever is greater, the actual
+ * weight or the dimensional (volumetric) weight.
+ *
+ * Both are stored in the same unit (`parcel.weight_unit` applies to both), so
+ * they're compared directly; convert the result with `toKg` before applying
+ * `rate_per_kg`. Falls back to whichever value is present if only one is.
+ */
+export const chargeableWeight = (
+  weight: number | null | undefined,
+  dimWeight: number | null | undefined,
+): { value: number | null; basis: ChargeBasis } => {
+  const w = typeof weight === "number" && Number.isFinite(weight) ? weight : null;
+  const d = typeof dimWeight === "number" && Number.isFinite(dimWeight) ? dimWeight : null;
+
+  if (w == null && d == null) return { value: null, basis: null };
+  if (d == null) return { value: w, basis: "actual" };
+  if (w == null) return { value: d, basis: "dim" };
+  return d > w ? { value: d, basis: "dim" } : { value: w, basis: "actual" };
+};
+
 /** Display a weight with its unit, e.g. `7 kg`. Returns "—" when unset. */
 export const formatWeight = (
   value: number | null | undefined,

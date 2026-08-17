@@ -185,6 +185,21 @@
   color: #fff;
 }
 
+/* which of the two weights the freight was billed on */
+.chargeNote {
+  display: block;
+  margin-top: 2px;
+  font-size: 8px;
+  color: #777;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.chargedCell {
+  font-weight: bold;
+  background: #fff8e6;
+}
+
 .textRight {
   text-align: right;
 }
@@ -227,14 +242,16 @@
   clear: both;
 }
 
-/* margin-top:auto pins the terms to the foot of the sheet; the spare
-   height lands between the totals and the terms. If content ever grows,
-   the auto margin simply collapses to 0. */
+/* Terms follow the totals directly rather than being pinned to the foot of
+   the sheet. Pinning them forced the document to be exactly one A4 tall,
+   which overflowed onto a second page on shorter paper (US Letter) and left
+   a gap on larger paper (A3). Sitting them high keeps the whole invoice
+   short enough to fit any page size. */
 .termsContainer {
   border: 1px solid #ddd;
   padding: 10px 12px;
   background: #fafafa;
-  margin-top: auto;
+  margin-top: 0;
   margin-bottom: 0;
 }
 
@@ -264,8 +281,11 @@
    physical margin is instead supplied by .container's padding, which
    the on-screen preview already uses — keeping the two identical.
    ───────────────────────────────────────────────────────────── */
+/* `size: auto` adapts to whatever paper is selected (A4, A3, Letter…).
+   `margin: 0` removes the margin box the browser draws its header/footer
+   into; the physical margin comes from .container's padding instead. */
 @page {
-  size: A4;
+  size: auto;
   margin: 0;
 }
 
@@ -273,6 +293,9 @@
   .container {
     width: 100%;
     max-width: 100%;
+    /* drop the A4-height floor — the sheet is only as tall as its content,
+       so it fits on any paper size instead of forcing a second page */
+    min-height: 0;
     box-shadow: none;
     color: #000;
     -webkit-print-color-adjust: exact;

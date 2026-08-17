@@ -116,7 +116,7 @@ export default function TrackSearchPage() {
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="e.g. DEX0802601"
+                    placeholder="e.g. DEX080..."
                     required
                   />
                   <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Check, LogOut } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import {
@@ -22,6 +22,7 @@ import {
 import {
   DEFAULT_WEIGHT_UNIT,
   WEIGHT_UNITS,
+  chargeableWeight,
   isWeightUnit,
   toKg,
 } from "@/lib/weight";
@@ -120,6 +121,9 @@ export default function AdminPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   // serialized orderForm as it was when the form opened, for the dirty check
   const [orderFormSnapshot, setOrderFormSnapshot] = useState("");
+  // invoice preview modal
+  const [previewParcel, setPreviewParcel] = useState<Parcel | null>(null);
+  const previewFrame = useRef<HTMLIFrameElement | null>(null);
 
   // Parcel history state
   const [historyParcel, setHistoryParcel] = useState<Parcel | null>(null);
@@ -720,11 +724,17 @@ export default function AdminPage() {
   const parsedRate = parseFloat(orderForm.rate_per_kg);
   const parsedMisc = parseFloat(orderForm.misc_charges);
 
-  // rate is per KILO, so lb/oz entries are converted before pricing
+  // Freight bills on the GREATER of actual vs dimensional weight, converted
+  // to kg because the rate is per kilo.
   const weightUnit = isWeightUnit(orderForm.weight_unit)
     ? orderForm.weight_unit
     : DEFAULT_WEIGHT_UNIT;
-  const billableKg = weightIsNumeric ? toKg(parsedWeight, weightUnit) : null;
+  const parsedDim = parseFloat(orderForm.dim_weight);
+  const chargeable = chargeableWeight(
+    weightIsNumeric ? parsedWeight : null,
+    Number.isFinite(parsedDim) ? parsedDim : null,
+  );
+  const billableKg = toKg(chargeable.value, weightUnit);
 
   const freightAmount =
     billableKg != null && Number.isFinite(parsedRate) ? billableKg * parsedRate : null;
@@ -1281,6 +1291,60 @@ export default function AdminPage() {
                   </DialogContent>
                 </Dialog>
 
+                {/* Invoice preview — iframes the real customer page rather
+                    than re-rendering the invoice, so the two can never drift.
+                    ?preview=1 strips the nav/footer/status column. */}
+                <Dialog
+                  open={!!previewParcel}
+                  onOpenChange={(open) => {
+                    if (!open) setPreviewParcel(null);
+                  }}
+                >
+                  <DialogContent className="sm:max-w-4xl">
+                    <DialogHeader>
+                      <DialogTitle>Invoice Preview</DialogTitle>
+                      <DialogDescription className="font-mono text-xs">
+                        {previewParcel?.tracking_code} · {previewParcel?.sender_name} →{" "}
+                        {previewParcel?.receiver_name}
+                      </DialogDescription>
+                    </DialogHeader>
+
+                    {previewParcel && (
+                      <>
+                        {/* only the iframe scrolls — an overflow wrapper here
+                            would produce a second scrollbar beside it */}
+                        <div className="border border-border bg-white overflow-hidden">
+                          <iframe
+                            ref={previewFrame}
+                            key={previewParcel.id}
+                            src={`/track/${previewParcel.tracking_code}?preview=1`}
+                            title={`Invoice ${previewParcel.tracking_code}`}
+                            className="w-full h-[70vh] block"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                          <a
+                            href={`/track/${previewParcel.tracking_code}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs text-foreground/60 hover:text-foreground underline"
+                          >
+                            Open the full customer page ↗
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => previewFrame.current?.contentWindow?.print()}
+                            className="h-10 px-6 bg-primary text-primary-foreground text-sm font-medium"
+                          >
+                            Download / Print
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </DialogContent>
+                </Dialog>
+
                 {/* New order form */}
                 {showForm ? (
                   <div className="border border-border p-6 bg-card mb-6">
@@ -1303,13 +1367,28 @@ export default function AdminPage() {
                           )}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={closeOrderForm}
-                        className="text-sm text-foreground/60 hover:text-foreground"
-                      >
-                        Cancel
-                      </button>
+                      <div className="flex items-center gap-3">
+                        {editingId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = parcels.find((x) => x.id === editingId);
+                              if (p) setPreviewParcel(p);
+                            }}
+                            title="Preview the customer's invoice"
+                            className="text-xs px-3 py-1.5 rounded-md border border-primary/40 text-primary hover:bg-primary/10"
+                          >
+                            Preview invoice
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={closeOrderForm}
+                          className="text-sm text-foreground/60 hover:text-foreground"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                     {/* 4-column grid: name ¼ · number ¼ · address 2/4 */}
                     <form
@@ -1531,9 +1610,19 @@ export default function AdminPage() {
                           className={inputCls}
                           required
                         />,
-                        freightAmount != null && billableKg != null
-                          ? `Freight: ${billableKg.toFixed(3)} kg × ${money(parsedRate)} = ${money(freightAmount)}`
-                          : "Enter a weight above to see the freight subtotal.",
+                        freightAmount != null && billableKg != null ? (
+                          <>
+                            Freight: {billableKg.toFixed(3)} kg × {money(parsedRate)} ={" "}
+                            <strong>{money(freightAmount)}</strong>
+                            <span className="block text-foreground/50">
+                              Billed on the greater of actual vs DIM —{" "}
+                              {chargeable.basis === "dim" ? "dimensional" : "actual"} (
+                              {chargeable.value} {weightUnit})
+                            </span>
+                          </>
+                        ) : (
+                          "Enter a weight above to see the freight subtotal."
+                        ),
                       )}
                       {field(
                         "Customs / Packing / Misc. Charges (₨) *",
@@ -1772,6 +1861,18 @@ export default function AdminPage() {
                                     className="text-xs px-3 py-1 rounded-md border border-border hover:bg-muted"
                                   >
                                     History
+                                  </button>
+                                  {/* Opens the real customer-facing page rather than a
+                                      copy of the invoice, so what the admin previews is
+                                      exactly what the customer gets — and the Download
+                                      button already lives there. */}
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewParcel(p)}
+                                    title="Preview the customer's invoice"
+                                    className="text-xs px-3 py-1 rounded-md border border-primary/40 text-primary hover:bg-primary/10"
+                                  >
+                                    Preview
                                   </button>
                                   <button
                                     type="button"
