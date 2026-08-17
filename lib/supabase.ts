@@ -1,4 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
+import type { WeightUnit } from "./weight";
+
+export type { WeightUnit };
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -33,11 +36,18 @@ export type ParcelStatus = {
 
 export type Parcel = {
   id: string;
+  tracking_code: string;
   sender_name: string;
   sender_number: string;
+  sender_address: string | null;
   receiver_name: string;
   receiver_number: string;
-  weight: string;
+  receiver_address: string | null;
+  weight: number | null;
+  weight_unit: WeightUnit;
+  no_of_boxes: number | null;
+  dim_weight: number | null;
+  booking_location: string | null;
   status_id: number;
   freight_type_id: number;
   estimated_delivery: string | null;
@@ -58,4 +68,15 @@ export type ParcelHistory = {
   event_time: string;
   created_at: string;
   parcel_status?: ParcelStatus;
+};
+
+export type ParcelInvoice = {
+  id: number;
+  parcel_id: string;
+  rate_per_kg: number | null;
+  description_of_goods: string | null;
+  misc_charges: number | null;
+  total_amount: number | null;
+  created_at: string;
+  updated_at: string;
 };

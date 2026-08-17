@@ -1,195 +1,226 @@
-import { Navigation } from "@/components/navigation"
-import { Footer } from "@/components/footer"
-import { Card } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Truck, Ship, Package, Warehouse, BarChart3, Clock } from "lucide-react"
-import type { Metadata } from "next"
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ComponentType, SVGProps } from "react";
+import { Navigation } from "@/components/navigation";
+import { Footer } from "@/components/footer";
+import Ticker from "@/components/site/ticker";
+import { SectionHead } from "@/components/site/section-head";
+import { Reveal } from "@/components/site/reveal";
+import {
+  ArrowRight,
+  ArrowRightLong,
+  Box,
+  Container,
+  Document,
+  PlaneLarge,
+  Route,
+  ShieldCheck,
+  Ship,
+} from "@/components/site/icons";
 
 export const metadata: Metadata = {
-  title: "Logistics Services | Dexter Logistics",
+  title: "Services | Dexter Logistics",
   description:
-    "Air freight, sea freight, land transport, and warehousing services tailored for reliable global shipping and supply chain efficiency.",
-  alternates: {
-    canonical: "/services",
+    "Air freight, sea cargo, freight forwarding, customs clearance and DDP shipping from Pakistan to the UK, USA, Europe and the Gulf.",
+  alternates: { canonical: "/services" },
+};
+
+type Service = {
+  no: string;
+  title: string;
+  copy: string;
+  detail: string[];
+  Icon: ComponentType<SVGProps<SVGSVGElement>>;
+};
+
+const SERVICES: Service[] = [
+  {
+    no: "01",
+    title: "Air Freight",
+    copy: "Fast, fully-tracked air cargo to major destinations — as little as 7 days door to door.",
+    detail: [
+      "Typical transit of 5–7 days to major destinations",
+      "Priced per kilo, all-in",
+      "Best for urgent, high-value or low-volume loads",
+    ],
+    Icon: PlaneLarge,
   },
-}
+  {
+    no: "02",
+    title: "Sea Cargo",
+    copy: "Cost-effective ocean freight for bulk loads — LCL and FCL, 20ft & 40ft containers.",
+    detail: [
+      "LCL for part loads, FCL for full containers",
+      "20ft and 40ft equipment",
+      "Typical transit of 25–35 days depending on lane",
+    ],
+    Icon: Ship,
+  },
+  {
+    no: "03",
+    title: "Cargo Services",
+    copy: "Secure packing, handling, and end-to-end tracking for every cargo type and value.",
+    detail: [
+      "Collection and export packing",
+      "Palletising and labelling",
+      "Tracking reference issued at booking",
+    ],
+    Icon: Box,
+  },
+  {
+    no: "04",
+    title: "Freight Forwarding",
+    copy: "We coordinate carriers and routes so your goods travel the smartest, fastest way.",
+    detail: [
+      "Carrier and routing selection",
+      "Consolidation where it lowers your cost",
+      "One point of contact for the whole journey",
+    ],
+    Icon: Route,
+  },
+  {
+    no: "05",
+    title: "Customs Clearance",
+    copy: "Compliant, hassle-free clearance handled by experienced professionals on both ends.",
+    detail: [
+      "Export clearance in Pakistan",
+      "Import clearance at destination",
+      "Documentation prepared on your behalf",
+    ],
+    Icon: Document,
+  },
+  {
+    no: "06",
+    title: "DDP Shipping",
+    copy: "Delivered Duty Paid — all duties handled up front, so nothing's owed at the door.",
+    detail: [
+      "Duties and taxes settled before delivery",
+      "Receiver pays nothing on arrival",
+      "Available on UK, USA and Europe lanes",
+    ],
+    Icon: ShieldCheck,
+  },
+];
 
 export default function Services() {
-  const serviceDetails = [
-    {
-      id: "air",
-      icon: Package,
-      title: "Air Freight",
-      description: "Fast and reliable air cargo services for time-sensitive shipments",
-      features: [
-        "Express delivery within 24-48 hours",
-        "Real-time tracking and updates",
-        "Full insurance coverage",
-        "Customs clearance assistance",
-        "Door-to-door service",
-        "Competitive rates for volume shipments",
-      ],
-      benefits: "Perfect for urgent shipments, perishable goods, and high-value items.",
-    },
-    {
-      id: "sea",
-      icon: Ship,
-      title: "Sea Freight",
-      description: "Cost-effective international shipping with flexible options",
-      features: [
-        "Full Container Load (FCL) services",
-        "Less than Container Load (LCL) options",
-        "Competitive international rates",
-        "Port-to-port and door-to-door delivery",
-        "Comprehensive documentation",
-        "Flexible scheduling",
-      ],
-      benefits: "Ideal for large shipments, heavy cargo, and cost-sensitive routes.",
-    },
-    {
-      id: "land",
-      icon: Truck,
-      title: "Land Transport",
-      description: "Reliable ground transportation across the country",
-      features: [
-        "Domestic and cross-border trucking",
-        "Fleet of modern vehicles",
-        "Real-time GPS tracking",
-        "Temperature-controlled options",
-        "Flexible scheduling",
-        "Dedicated or shared services",
-      ],
-      benefits: "Best for regional deliveries, last-mile solutions, and time-critical shipments.",
-    },
-    {
-      id: "warehouse",
-      icon: Warehouse,
-      title: "Warehousing & Storage",
-      description: "Secure storage and inventory management solutions",
-      features: [
-        "Climate-controlled facilities",
-        "Inventory management systems",
-        "Pick and pack services",
-        "Cross-docking operations",
-        "24/7 security monitoring",
-        "Flexible lease terms",
-      ],
-      benefits: "Optimize your supply chain with our state-of-the-art storage facilities.",
-    },
-  ]
-
-  const whyChoose = [
-    {
-      icon: BarChart3,
-      title: "Cost Optimization",
-      description: "Competitive rates without compromising on quality or service.",
-    },
-    {
-      icon: Clock,
-      title: "Reliability",
-      description: "99.2% on-time delivery rate with proven track record.",
-    },
-    {
-      icon: Package,
-      title: "Full Coverage",
-      description: "Comprehensive insurance and secure handling of all cargo.",
-    },
-  ]
-
   return (
     <>
+      <Ticker />
       <Navigation />
       <main>
-        {/* Hero Section */}
-        <section className="bg-gradient-to-br from-primary to-primary/80 text-primary-foreground py-16 md:py-24">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <h1 className="text-4xl md:text-5xl font-bold mb-6">Our Services</h1>
-            <p className="text-lg opacity-90 max-w-2xl">
-              Comprehensive logistics solutions designed to meet your unique business requirements
+        <section className="page-hero">
+          <div className="wrap">
+            <div className="coord">◷ AIR · SEA · DDP — PAKISTAN TO THE WORLD</div>
+            <h1>Every mode, one manifest.</h1>
+            <p className="sub">
+              Six services that cover the whole journey — from a pickup in Pakistan to a
+              cleared delivery at your receiver&apos;s door.
             </p>
           </div>
         </section>
 
-        {/* Services Grid */}
-        <section className="py-16 md:py-24 bg-background">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="space-y-12">
-              {serviceDetails.map((service, index) => {
-                const Icon = service.icon
-                return (
-                  <div
-                    key={service.id}
-                    className={`grid grid-cols-1 md:grid-cols-2 gap-8 items-center ${index % 2 === 1 ? "md:grid-flow-dense" : ""}`}
-                  >
-                    <div className={index % 2 === 1 ? "md:col-start-2" : ""}>
-                      <div className="flex items-center gap-3 mb-4">
-                        <Icon className="h-8 w-8 text-primary" />
-                        <h2 className="text-3xl font-bold">{service.title}</h2>
-                      </div>
-                      <p className="text-lg text-muted-foreground mb-6">{service.description}</p>
+        <section className="site-section" id="services">
+          <div className="wrap">
+            <SectionHead
+              index="01"
+              label="Capabilities"
+              title="What we move, and how."
+              meta={
+                <>
+                  SIX CORE
+                  <br />
+                  SERVICES
+                </>
+              }
+            />
 
-                      <div className="mb-8">
-                        <h3 className="font-semibold mb-4">Key Features:</h3>
-                        <ul className="space-y-2">
-                          {service.features.map((feature, i) => (
-                            <li key={i} className="flex items-start gap-3">
-                              <span className="text-accent mt-1">✓</span>
-                              <span>{feature}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <p className="text-muted-foreground italic mb-6">{service.benefits}</p>
-                      <Button>Get Quote for {service.title}</Button>
-                    </div>
-
-                    <div
-                      className={`bg-secondary rounded-lg h-80 flex items-center justify-center ${index % 2 === 1 ? "md:col-start-1 md:row-start-1" : ""}`}
-                    >
-                      <Icon className="h-40 w-40 opacity-20" />
-                    </div>
+            {SERVICES.map(({ no, title, copy, detail, Icon }) => (
+              <Reveal key={no} className="svc-row">
+                <span className="no">{no}</span>
+                <div className="svc-main">
+                  <Icon className="ic" />
+                  <div>
+                    <h3>{title}</h3>
+                    <p>{copy}</p>
+                    <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+                      {detail.map((d) => (
+                        <li
+                          key={d}
+                          className="font-mono text-[0.7rem] uppercase tracking-[0.08em] text-steel"
+                        >
+                          ◆ {d}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                )
-              })}
-            </div>
+                </div>
+                <span className="arw">
+                  <ArrowRightLong className="ico" width={18} height={18} />
+                </span>
+              </Reveal>
+            ))}
           </div>
         </section>
 
-        {/* Why Choose Us */}
-        <section className="py-16 md:py-24 bg-secondary">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center mb-12">
-              <h2 className="text-3xl md:text-4xl font-bold mb-4">Why Choose LogisticsPro?</h2>
-              <p className="text-lg text-muted-foreground">Industry-leading expertise and customer commitment</p>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-              {whyChoose.map((item, index) => {
-                const Icon = item.icon
-                return (
-                  <Card key={index} className="p-8 text-center">
-                    <Icon className="h-12 w-12 text-primary mx-auto mb-4" />
-                    <h3 className="text-xl font-semibold mb-3">{item.title}</h3>
-                    <p className="text-muted-foreground">{item.description}</p>
-                  </Card>
-                )
-              })}
-            </div>
+        <section className="site-section dest">
+          <div className="wrap">
+            <SectionHead
+              index="02"
+              label="Ocean freight"
+              title="Sea cargo, built for volume."
+              meta={
+                <>
+                  LCL · FCL
+                  <br />
+                  20FT · 40FT
+                </>
+              }
+            />
+            <Reveal className="sea-grid">
+              <div className="sea-cell">
+                <span className="fl">🇺🇸</span>
+                <h3>USA</h3>
+                <p>Reliable routes with consistent, predictable transit times.</p>
+              </div>
+              <div className="sea-cell">
+                <span className="fl">🇬🇧</span>
+                <h3>UK</h3>
+                <p>Secure shipping with full end-to-end coordination and clearance.</p>
+              </div>
+              <div className="sea-cell">
+                <span className="fl">🇦🇪</span>
+                <h3>UAE</h3>
+                <p>Efficient port handling and fast delivery windows across the Gulf.</p>
+              </div>
+              <div className="sea-cell hl">
+                <Container className="ic" />
+                <h3>Containers</h3>
+                <p>LCL &amp; FCL — 20ft and 40ft options for every shipment size.</p>
+              </div>
+            </Reveal>
           </div>
         </section>
 
-        {/* CTA Section */}
-        <section className="py-16 md:py-24 bg-primary text-primary-foreground">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-            <h2 className="text-3xl md:text-4xl font-bold mb-6">Need a Custom Solution?</h2>
-            <p className="text-lg opacity-90 mb-8">Contact our team to discuss your specific logistics requirements</p>
-            <Button size="lg" variant="secondary">
-              Contact Us
-            </Button>
+        <section className="site-section">
+          <div className="wrap">
+            <Reveal className="panel p-10 md:p-14 text-center">
+              <span className="lbl">§ 03 — Next step</span>
+              <h2 className="mt-3 mb-4 text-3xl md:text-4xl font-semibold">
+                Not sure which mode you need?
+              </h2>
+              <p className="text-ink-soft max-w-xl mx-auto mb-8">
+                Send us the destination, rough weight and deadline — we&apos;ll tell you
+                whether air or sea makes more sense, and what it costs.
+              </p>
+              <Link href="/#contact" className="btn btn-primary">
+                Get shipping price
+                <ArrowRight className="ico" width={16} height={16} />
+              </Link>
+            </Reveal>
           </div>
         </section>
       </main>
       <Footer />
     </>
-  )
+  );
 }

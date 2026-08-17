@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import { Navigation } from "@/components/navigation";
 import { Footer } from "@/components/footer";
-import AlertStrip from "@/components/alert-strip";
+import Ticker from "@/components/site/ticker";
 import HeroSection from "@/components/sections/HeroSection";
 import ServicesSection from "@/components/sections/ServicesSection";
 import WhyDexterSection from "@/components/sections/WhyDexterSection";
@@ -40,14 +40,14 @@ export const metadata: Metadata = {
 export default function Home() {
 	return (
 		<>
-			<AlertStrip />
+			<Ticker />
 			<Navigation />
 			<main>
 				<HeroSection />
 				<ServicesSection />
-				<WhyDexterSection />
 				<DestinationsSection />
 				<SeaCargoSection />
+				<WhyDexterSection />
 				<TestimonialsSection />
 				<CTASection />
 				<FaqSection />

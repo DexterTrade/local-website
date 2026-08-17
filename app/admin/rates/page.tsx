@@ -1,9 +1,8 @@
 "use client";
 
-import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { Copy, Check, LogOut } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -17,8 +16,15 @@ import {
   type FreightType,
   type Parcel,
   type ParcelHistory,
+  type ParcelInvoice,
   type ParcelStatus,
 } from "@/lib/supabase";
+import {
+  DEFAULT_WEIGHT_UNIT,
+  WEIGHT_UNITS,
+  isWeightUnit,
+  toKg,
+} from "@/lib/weight";
 import ReactFlagsSelect from "react-flags-select";
 import ReactCountryFlag from "react-country-flag";
 
@@ -38,13 +44,21 @@ type Tab = "rates" | "orders";
 const EMPTY_ORDER = {
   sender_name: "",
   sender_number: "",
+  sender_address: "",
   receiver_name: "",
   receiver_number: "",
+  receiver_address: "",
   weight: "",
+  weight_unit: DEFAULT_WEIGHT_UNIT as string,
+  no_of_boxes: "",
+  dim_weight: "",
+  booking_location: "",
   status_id: "",
   freight_type_id: "",
-  estimated_delivery: "",
-  duty_added: false,
+  rate_per_kg: "",
+  description_of_goods: "",
+  misc_charges: "",
+  total_amount: "",
 };
 
 const EMPTY_HISTORY = {
@@ -60,43 +74,14 @@ const toDatetimeLocal = (d: Date) => {
 };
 
 function IdCell({ id, copied, onCopy }: { id: string; copied: boolean; onCopy: () => void }) {
-  const [open, setOpen] = useState(false);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const startLongPress = () => {
-    longPressTimer.current = setTimeout(() => setOpen(true), 500);
-  };
-
-  const cancelLongPress = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  };
-
   return (
     <div className="flex items-center gap-1.5">
-      <Tooltip open={open} onOpenChange={setOpen}>
-        <TooltipTrigger asChild>
-          <span
-            className="font-mono text-xs bg-muted px-2 py-1 rounded cursor-default select-all"
-            onTouchStart={startLongPress}
-            onTouchEnd={() => {
-              cancelLongPress();
-              if (open) setTimeout(() => setOpen(false), 1500);
-            }}
-            onTouchMove={cancelLongPress}
-          >
-            {id.slice(0, 8)}…
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="font-mono text-xs break-all max-w-xs">
-          {id}
-        </TooltipContent>
-      </Tooltip>
+      <span className="font-mono text-xs font-medium bg-muted px-2 py-1 rounded select-all">
+        {id}
+      </span>
       <button
         type="button"
-        title="Copy full ID"
+        title="Copy tracking ID"
         onClick={onCopy}
         className="text-foreground/40 hover:text-foreground transition-colors"
       >
@@ -133,6 +118,8 @@ export default function AdminPage() {
   const [orderForm, setOrderForm] = useState(EMPTY_ORDER);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // serialized orderForm as it was when the form opened, for the dirty check
+  const [orderFormSnapshot, setOrderFormSnapshot] = useState("");
 
   // Parcel history state
   const [historyParcel, setHistoryParcel] = useState<Parcel | null>(null);
@@ -142,6 +129,7 @@ export default function AdminPage() {
   const [editingHistoryId, setEditingHistoryId] = useState<number | null>(null);
 
   // Order filters
+  const [filterTrackingCode, setFilterTrackingCode] = useState("");
   const [filterName, setFilterName] = useState("");
   const [filterNumber, setFilterNumber] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
@@ -160,6 +148,11 @@ export default function AdminPage() {
 
   const filteredParcels = useMemo(() => {
     return parcels.filter((p) => {
+      if (filterTrackingCode) {
+        if (!p.tracking_code.toLowerCase().includes(filterTrackingCode.toLowerCase())) {
+          return false;
+        }
+      }
       if (filterName) {
         const n = filterName.toLowerCase();
         if (
@@ -178,11 +171,13 @@ export default function AdminPage() {
       if (filterFreight && String(p.freight_type_id) !== filterFreight) return false;
       return true;
     });
-  }, [parcels, filterName, filterNumber, filterStatus, filterFreight]);
+  }, [parcels, filterTrackingCode, filterName, filterNumber, filterStatus, filterFreight]);
 
-  const hasActiveFilter = filterName || filterNumber || filterStatus || filterFreight;
+  const hasActiveFilter =
+    filterTrackingCode || filterName || filterNumber || filterStatus || filterFreight;
 
   const clearFilters = () => {
+    setFilterTrackingCode("");
     setFilterName("");
     setFilterNumber("");
     setFilterStatus("");
@@ -430,32 +425,59 @@ export default function AdminPage() {
     }
   }, [session, activeTab]);
 
+  // Esc closes the order form (with the same unsaved-changes guard)
+  useEffect(() => {
+    if (!showForm) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeOrderForm();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showForm, orderForm, orderFormSnapshot]);
+
   const openNewForm = () => {
     setEditingId(null);
     setOrderForm(EMPTY_ORDER);
+    setOrderFormSnapshot(JSON.stringify(EMPTY_ORDER));
     setShowForm(true);
     setError("");
     setMessage("");
   };
 
-  const openEditForm = (parcel: Parcel) => {
+  const openEditForm = async (parcel: Parcel) => {
     setEditingId(parcel.id);
-    setOrderForm({
-      sender_name: parcel.sender_name,
-      sender_number: parcel.sender_number,
-      receiver_name: parcel.receiver_name,
-      receiver_number: parcel.receiver_number,
-      weight: parcel.weight,
-      status_id: String(parcel.status_id),
-      freight_type_id: String(parcel.freight_type_id),
-      estimated_delivery: parcel.estimated_delivery
-        ? parcel.estimated_delivery.slice(0, 16)
-        : "",
-      duty_added: parcel.duty_added,
-    });
     setShowForm(true);
     setError("");
     setMessage("");
+
+    const { data: inv } = await supabase
+      .from("parcel_invoice")
+      .select("*")
+      .eq("parcel_id", parcel.id)
+      .maybeSingle();
+    const invoice = inv as ParcelInvoice | null;
+
+    const next = {
+      sender_name: parcel.sender_name,
+      sender_number: parcel.sender_number,
+      sender_address: parcel.sender_address ?? "",
+      receiver_name: parcel.receiver_name,
+      receiver_number: parcel.receiver_number,
+      receiver_address: parcel.receiver_address ?? "",
+      weight: parcel.weight != null ? String(parcel.weight) : "",
+      weight_unit: isWeightUnit(parcel.weight_unit) ? parcel.weight_unit : DEFAULT_WEIGHT_UNIT,
+      no_of_boxes: parcel.no_of_boxes != null ? String(parcel.no_of_boxes) : "",
+      dim_weight: parcel.dim_weight != null ? String(parcel.dim_weight) : "",
+      booking_location: parcel.booking_location ?? "",
+      status_id: String(parcel.status_id),
+      freight_type_id: String(parcel.freight_type_id),
+      rate_per_kg: invoice?.rate_per_kg != null ? String(invoice.rate_per_kg) : "",
+      description_of_goods: invoice?.description_of_goods ?? "",
+      misc_charges: invoice?.misc_charges != null ? String(invoice.misc_charges) : "",
+      total_amount: invoice?.total_amount != null ? String(invoice.total_amount) : "",
+    };
+    setOrderForm(next);
+    setOrderFormSnapshot(JSON.stringify(next));
   };
 
   const submitOrder = async (e: FormEvent<HTMLFormElement>) => {
@@ -465,17 +487,31 @@ export default function AdminPage() {
     setMessage("");
     try {
       const statusId = Number(orderForm.status_id);
+      const toNum = (v: string) => (v.trim() === "" ? null : parseFloat(v));
       const payload = {
         sender_name: orderForm.sender_name.trim(),
         sender_number: orderForm.sender_number.trim(),
+        sender_address: orderForm.sender_address.trim() || null,
         receiver_name: orderForm.receiver_name.trim(),
         receiver_number: orderForm.receiver_number.trim(),
-        weight: orderForm.weight.trim(),
+        receiver_address: orderForm.receiver_address.trim() || null,
+        weight: toNum(orderForm.weight),
+        weight_unit: orderForm.weight_unit,
+        no_of_boxes: toNum(orderForm.no_of_boxes),
+        dim_weight: toNum(orderForm.dim_weight),
+        booking_location: orderForm.booking_location.trim() || null,
         status_id: statusId,
         freight_type_id: Number(orderForm.freight_type_id),
-        estimated_delivery: orderForm.estimated_delivery || null,
-        duty_added: orderForm.duty_added,
       };
+      const invoicePayload = {
+        rate_per_kg: toNum(orderForm.rate_per_kg),
+        description_of_goods: orderForm.description_of_goods.trim() || null,
+        misc_charges: toNum(orderForm.misc_charges),
+        total_amount: toNum(orderForm.total_amount),
+        updated_at: new Date().toISOString(),
+      };
+
+      let parcelId = editingId;
 
       if (editingId) {
         const { error: err } = await supabase
@@ -498,6 +534,7 @@ export default function AdminPage() {
           .select("id")
           .single();
         if (err) throw new Error(err.message);
+        parcelId = created?.id ?? null;
         // First history entry: the booking itself
         if (created) {
           await supabase
@@ -505,6 +542,12 @@ export default function AdminPage() {
             .insert({ parcel_id: created.id, status_id: statusId });
         }
         setMessage("Order created.");
+      }
+
+      if (parcelId) {
+        await supabase
+          .from("parcel_invoice")
+          .upsert({ parcel_id: parcelId, ...invoicePayload }, { onConflict: "parcel_id" });
       }
 
       setShowForm(false);
@@ -666,15 +709,78 @@ export default function AdminPage() {
     }
   };
 
-  const field = (label: string, children: ReactNode) => (
-    <div>
+  // ── Live invoice math ─────────────────────────────────────────────────────
+  // Advisory only: total_amount stays a manual entry, but the admin shouldn't
+  // have to do the arithmetic in their head to know what it should be.
+  const money = (n: number) =>
+    `₨${n.toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
+
+  const parsedWeight = parseFloat(orderForm.weight);
+  const weightIsNumeric = Number.isFinite(parsedWeight) && parsedWeight > 0;
+  const parsedRate = parseFloat(orderForm.rate_per_kg);
+  const parsedMisc = parseFloat(orderForm.misc_charges);
+
+  // rate is per KILO, so lb/oz entries are converted before pricing
+  const weightUnit = isWeightUnit(orderForm.weight_unit)
+    ? orderForm.weight_unit
+    : DEFAULT_WEIGHT_UNIT;
+  const billableKg = weightIsNumeric ? toKg(parsedWeight, weightUnit) : null;
+
+  const freightAmount =
+    billableKg != null && Number.isFinite(parsedRate) ? billableKg * parsedRate : null;
+  const suggestedTotal =
+    freightAmount != null
+      ? freightAmount + (Number.isFinite(parsedMisc) ? parsedMisc : 0)
+      : null;
+  const enteredTotal = parseFloat(orderForm.total_amount);
+  const totalDiffers =
+    suggestedTotal != null &&
+    Number.isFinite(enteredTotal) &&
+    Math.abs(enteredTotal - suggestedTotal) > 0.01;
+
+  // ── Order form open/close with an unsaved-changes guard ───────────────────
+  const closeOrderForm = () => {
+    const dirty = JSON.stringify(orderForm) !== orderFormSnapshot;
+    if (dirty && !window.confirm("Discard unsaved changes to this order?")) return;
+    setShowForm(false);
+    setEditingId(null);
+    setOrderForm(EMPTY_ORDER);
+  };
+
+  // `span` sets the grid width of the whole field (the wrapper is the grid
+  // child — putting col-span on the <input> itself does nothing).
+  const field = (
+    label: string,
+    children: ReactNode,
+    hint?: ReactNode,
+    span = "md:col-span-1",
+  ) => (
+    <div className={span}>
       <label className="block text-sm font-medium mb-1">{label}</label>
       {children}
+      {hint ? <div className="mt-1 text-xs text-foreground/60">{hint}</div> : null}
     </div>
   );
 
-  const inputCls = "w-full h-10 rounded-md border border-input bg-background px-3 text-sm";
-  const selectCls = "w-full h-10 rounded-md border border-input bg-background px-3 text-sm";
+  // Group heading inside the order form, so 16 fields read as 4 short steps.
+  const formSection = (step: string, title: string, subtitle?: string) => (
+    <div className="md:col-span-4 flex items-baseline gap-3 pt-4 mt-2 border-t border-border first:mt-0 first:pt-0 first:border-0">
+      <span className="text-xs font-mono font-semibold text-primary">{step}</span>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {subtitle ? (
+        <span className="text-xs text-foreground/50">{subtitle}</span>
+      ) : null}
+    </div>
+  );
+
+  const controlBase = "h-10 rounded-md border border-input bg-background px-3 text-sm";
+  const inputCls = `w-full ${controlBase}`;
+  const selectCls = `w-full ${controlBase}`;
+  // For controls sitting inside a flex row: no `w-full` (it fights the
+  // sibling's fixed width, and which one wins depends on Tailwind's emit
+  // order, not the class order here). `min-w-0` lets it shrink properly.
+  const inputFlexCls = `flex-1 min-w-0 ${controlBase}`;
+  const selectFixedCls = `w-[5.5rem] shrink-0 ${controlBase}`;
 
   // ── Render ────────────────────────────────────────────────────────────────
   if (sessionLoading) {
@@ -687,7 +793,9 @@ export default function AdminPage() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      {/* wide + slim gutters so the orders grid fits without a horizontal
+          scroller; the order form is capped separately below */}
+      <section className="max-w-[1600px] mx-auto px-4 sm:px-6 py-10">
         <h1 className="text-3xl md:text-4xl font-bold">Admin Panel</h1>
 
         {!session ? (
@@ -1008,7 +1116,7 @@ export default function AdminPage() {
                     <DialogHeader>
                       <DialogTitle>Package History</DialogTitle>
                       <DialogDescription className="font-mono text-xs break-all">
-                        {historyParcel?.id} · {historyParcel?.sender_name} →{" "}
+                        {historyParcel?.tracking_code} · {historyParcel?.sender_name} →{" "}
                         {historyParcel?.receiver_name}
                       </DialogDescription>
                     </DialogHeader>
@@ -1175,31 +1283,49 @@ export default function AdminPage() {
 
                 {/* New order form */}
                 {showForm ? (
-                  <div className="border border-border rounded-2xl p-6 bg-card mb-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <h2 className="text-lg font-semibold">
-                        {editingId ? "Edit Order" : "New Order"}
-                      </h2>
+                  <div className="border border-border p-6 bg-card mb-6">
+                    <div className="flex items-center justify-between gap-4 mb-5 flex-wrap">
+                      <div>
+                        <h2 className="text-lg font-semibold">
+                          {editingId ? "Edit Order" : "New Order"}
+                        </h2>
+                        <p className="text-xs text-foreground/60 mt-0.5">
+                          {editingId ? (
+                            <>
+                              Tracking ID{" "}
+                              <span className="font-mono text-primary">
+                                {parcels.find((p) => p.id === editingId)?.tracking_code ?? "—"}
+                              </span>{" "}
+                              · all fields required
+                            </>
+                          ) : (
+                            "All fields are required. A tracking ID is generated automatically on save."
+                          )}
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setShowForm(false);
-                          setEditingId(null);
-                          setOrderForm(EMPTY_ORDER);
-                        }}
+                        onClick={closeOrderForm}
                         className="text-sm text-foreground/60 hover:text-foreground"
                       >
                         Cancel
                       </button>
                     </div>
-                    <form onSubmit={submitOrder} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* 4-column grid: name ¼ · number ¼ · address 2/4 */}
+                    <form
+                      onSubmit={submitOrder}
+                      className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4"
+                    >
+                      {formSection("01", "Sender", "who is shipping")}
                       {field(
                         "Sender Name *",
                         <input
                           type="text"
+                          placeholder="e.g. Ali Khan"
                           value={orderForm.sender_name}
                           onChange={(e) => setOrderForm((f) => ({ ...f, sender_name: e.target.value }))}
                           className={inputCls}
+                          autoFocus
                           required
                         />,
                       )}
@@ -1207,6 +1333,7 @@ export default function AdminPage() {
                         "Sender Number *",
                         <input
                           type="text"
+                          placeholder="e.g. 0300-1234567"
                           value={orderForm.sender_number}
                           onChange={(e) => setOrderForm((f) => ({ ...f, sender_number: e.target.value }))}
                           className={inputCls}
@@ -1214,9 +1341,26 @@ export default function AdminPage() {
                         />,
                       )}
                       {field(
+                        "Sender Address *",
+                        <input
+                          type="text"
+                          placeholder="e.g. House 12, Street 5, Model Town, Lahore"
+                          value={orderForm.sender_address}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, sender_address: e.target.value }))
+                          }
+                          className={inputCls}
+                          required
+                        />,
+                        undefined,
+                        "md:col-span-2",
+                      )}
+                      {formSection("02", "Receiver", "where it's going")}
+                      {field(
                         "Receiver Name *",
                         <input
                           type="text"
+                          placeholder="e.g. John Smith"
                           value={orderForm.receiver_name}
                           onChange={(e) => setOrderForm((f) => ({ ...f, receiver_name: e.target.value }))}
                           className={inputCls}
@@ -1227,6 +1371,7 @@ export default function AdminPage() {
                         "Receiver Number *",
                         <input
                           type="text"
+                          placeholder="e.g. +44 7911 123456"
                           value={orderForm.receiver_number}
                           onChange={(e) =>
                             setOrderForm((f) => ({ ...f, receiver_number: e.target.value }))
@@ -1236,12 +1381,100 @@ export default function AdminPage() {
                         />,
                       )}
                       {field(
-                        "Weight *",
+                        "Receiver Address *",
                         <input
                           type="text"
-                          placeholder="e.g. 5kg"
-                          value={orderForm.weight}
-                          onChange={(e) => setOrderForm((f) => ({ ...f, weight: e.target.value }))}
+                          placeholder="e.g. 221B Baker Street, London"
+                          value={orderForm.receiver_address}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, receiver_address: e.target.value }))
+                          }
+                          className={inputCls}
+                          required
+                        />,
+                        undefined,
+                        "md:col-span-2",
+                      )}
+                      {formSection("03", "Shipment", "what's being moved")}
+                      {field(
+                        "Weight *",
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.001"
+                            inputMode="decimal"
+                            placeholder="e.g. 5"
+                            value={orderForm.weight}
+                            onChange={(e) =>
+                              setOrderForm((f) => ({ ...f, weight: e.target.value }))
+                            }
+                            className={inputFlexCls}
+                            required
+                          />
+                          <select
+                            value={orderForm.weight_unit}
+                            onChange={(e) =>
+                              setOrderForm((f) => ({ ...f, weight_unit: e.target.value }))
+                            }
+                            className={selectFixedCls}
+                            aria-label="Weight unit"
+                          >
+                            {WEIGHT_UNITS.map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </div>,
+                        weightUnit !== "kg" && billableKg != null ? (
+                          <span className="text-amber-500">
+                            Billed as {billableKg.toFixed(3)} kg (rate is per kg).
+                          </span>
+                        ) : (
+                          "Unit applies to DIM weight too. Rates are quoted per kg."
+                        ),
+                      )}
+                      {field(
+                        `DIM Weight (Total, ${weightUnit}) *`,
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.001"
+                          inputMode="decimal"
+                          placeholder="e.g. 4.5"
+                          value={orderForm.dim_weight}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, dim_weight: e.target.value }))
+                          }
+                          className={inputCls}
+                          required
+                        />,
+                      )}
+                      {field(
+                        "No of Packages *",
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          placeholder="e.g. 3"
+                          value={orderForm.no_of_boxes}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, no_of_boxes: e.target.value }))
+                          }
+                          className={inputCls}
+                          required
+                        />,
+                      )}
+                      {field(
+                        "Booking Location *",
+                        <input
+                          type="text"
+                          placeholder="e.g. Lahore, Pakistan"
+                          value={orderForm.booking_location}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, booking_location: e.target.value }))
+                          }
                           className={inputCls}
                           required
                         />,
@@ -1282,36 +1515,115 @@ export default function AdminPage() {
                           ))}
                         </select>,
                       )}
+                      {formSection("04", "Invoice", "what the customer pays")}
                       {field(
-                        "Estimated Delivery",
+                        "Rate per kg (₨) *",
                         <input
-                          type="datetime-local"
-                          value={orderForm.estimated_delivery}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          placeholder="e.g. 500"
+                          value={orderForm.rate_per_kg}
                           onChange={(e) =>
-                            setOrderForm((f) => ({ ...f, estimated_delivery: e.target.value }))
+                            setOrderForm((f) => ({ ...f, rate_per_kg: e.target.value }))
                           }
                           className={inputCls}
+                          required
                         />,
+                        freightAmount != null && billableKg != null
+                          ? `Freight: ${billableKg.toFixed(3)} kg × ${money(parsedRate)} = ${money(freightAmount)}`
+                          : "Enter a weight above to see the freight subtotal.",
                       )}
-                      <div className="md:col-span-2 flex items-center gap-3">
+                      {field(
+                        "Customs / Packing / Misc. Charges (₨) *",
                         <input
-                          id="duty_added"
-                          type="checkbox"
-                          checked={orderForm.duty_added}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          placeholder="e.g. 1000"
+                          value={orderForm.misc_charges}
                           onChange={(e) =>
-                            setOrderForm((f) => ({ ...f, duty_added: e.target.checked }))
+                            setOrderForm((f) => ({ ...f, misc_charges: e.target.value }))
                           }
-                          className="h-4 w-4 rounded border-input accent-primary"
-                        />
-                        <label htmlFor="duty_added" className="text-sm font-medium">
-                          Duty Added
-                        </label>
-                      </div>
-                      <div className="md:col-span-2">
+                          className={inputCls}
+                          required
+                        />,
+                        "Enter 0 if there are none.",
+                      )}
+                      {field(
+                        "Total Amount (₨) *",
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          inputMode="decimal"
+                          placeholder="e.g. 15000"
+                          value={orderForm.total_amount}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, total_amount: e.target.value }))
+                          }
+                          className={inputCls}
+                          required
+                        />,
+                        suggestedTotal != null ? (
+                          <span className="flex flex-wrap items-center gap-2">
+                            <span>
+                              Freight + charges = <strong>{money(suggestedTotal)}</strong>
+                            </span>
+                            {orderForm.total_amount.trim() === "" || totalDiffers ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOrderForm((f) => ({
+                                    ...f,
+                                    total_amount: String(
+                                      Math.round(suggestedTotal * 100) / 100,
+                                    ),
+                                  }))
+                                }
+                                className="px-2 py-0.5 border border-primary/50 text-primary hover:bg-primary/10 transition-colors"
+                              >
+                                Use this
+                              </button>
+                            ) : (
+                              <span className="text-emerald-500">✓ matches</span>
+                            )}
+                          </span>
+                        ) : (
+                          "Entered manually — you can charge whatever you agreed."
+                        ),
+                      )}
+                      {field(
+                        "Description of Goods *",
+                        <input
+                          type="text"
+                          placeholder="e.g. Used clothing, 3 boxes"
+                          value={orderForm.description_of_goods}
+                          onChange={(e) =>
+                            setOrderForm((f) => ({ ...f, description_of_goods: e.target.value }))
+                          }
+                          className={inputCls}
+                          required
+                        />,
+                        "Appears as the line item on the customer's invoice.",
+                        "md:col-span-4",
+                      )}
+                      {/* sticky so Save stays reachable without scrolling the
+                          whole form back down */}
+                      <div className="md:col-span-4 sticky bottom-0 -mx-6 -mb-6 mt-3 flex items-center justify-between gap-3 border-t border-border bg-card px-6 py-3">
+                        <button
+                          type="button"
+                          onClick={closeOrderForm}
+                          className="h-10 px-5 border border-border text-sm hover:bg-muted"
+                        >
+                          Cancel
+                        </button>
                         <button
                           type="submit"
                           disabled={loading}
-                          className="h-10 px-8 rounded-md bg-primary text-primary-foreground font-medium disabled:opacity-60"
+                          className="h-10 px-8 bg-primary text-primary-foreground font-medium disabled:opacity-60"
                         >
                           {loading ? "Saving..." : editingId ? "Update Order" : "Create Order"}
                         </button>
@@ -1321,7 +1633,14 @@ export default function AdminPage() {
                 ) : (
                   <div className="space-y-3 mb-4">
                     {/* Filter bar */}
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Filter by tracking ID…"
+                        value={filterTrackingCode}
+                        onChange={(e) => setFilterTrackingCode(e.target.value)}
+                        className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                      />
                       <input
                         type="text"
                         placeholder="Filter by name…"
@@ -1394,18 +1713,17 @@ export default function AdminPage() {
                   <p className="text-sm text-foreground/60 py-8 text-center">No orders match the current filters.</p>
                 ) : (
                   <div className="rounded-2xl border border-border overflow-hidden">
-                    <div className="overflow-auto max-h-[60vh]">
+                    <div className="overflow-x-auto overflow-y-auto max-h-[60vh]">
                       <table className="w-full text-sm">
                         <thead className="bg-muted sticky top-0">
                           <tr>
-                            <th className="text-left px-4 py-3 whitespace-nowrap">ID</th>
+                            <th className="text-left px-4 py-3 whitespace-nowrap">Tracking ID</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Sender</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Receiver</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Weight</th>
+                            <th className="text-left px-4 py-3 whitespace-nowrap">Packages</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Freight</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Status</th>
-                            <th className="text-left px-4 py-3 whitespace-nowrap">Duty</th>
-                            <th className="text-left px-4 py-3 whitespace-nowrap">Est. Delivery</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Created</th>
                             <th className="px-4 py-3" />
                           </tr>
@@ -1415,10 +1733,10 @@ export default function AdminPage() {
                             <tr key={p.id} className="border-t border-border hover:bg-muted/30">
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <IdCell
-                                  id={p.id}
+                                  id={p.tracking_code}
                                   copied={copiedId === p.id}
                                   onCopy={() => {
-                                    void navigator.clipboard.writeText(p.id).then(() => {
+                                    void navigator.clipboard.writeText(p.tracking_code).then(() => {
                                       setCopiedId(p.id);
                                       setTimeout(() => setCopiedId(null), 2000);
                                     });
@@ -1434,6 +1752,7 @@ export default function AdminPage() {
                                 <div className="text-xs text-foreground/60">{p.receiver_number}</div>
                               </td>
                               <td className="px-4 py-3">{p.weight}</td>
+                              <td className="px-4 py-3">{p.no_of_boxes ?? "—"}</td>
                               <td className="px-4 py-3">
                                 {p.feight_type?.lable ?? p.freight_type_id}
                               </td>
@@ -1441,14 +1760,6 @@ export default function AdminPage() {
                                 <span className="inline-block rounded-full bg-primary/10 text-primary text-xs px-2 py-0.5">
                                   {p.parcel_status?.lable ?? p.status_id}
                                 </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                {p.duty_added ? "✓" : "—"}
-                              </td>
-                              <td className="px-4 py-3 whitespace-nowrap text-foreground/70">
-                                {p.estimated_delivery
-                                  ? new Date(p.estimated_delivery).toLocaleString()
-                                  : "—"}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap text-foreground/70">
                                 {new Date(p.created_at).toLocaleDateString()}
@@ -1464,7 +1775,7 @@ export default function AdminPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => openEditForm(p)}
+                                    onClick={() => void openEditForm(p)}
                                     className="text-xs px-3 py-1 rounded-md border border-border hover:bg-muted"
                                   >
                                     Edit

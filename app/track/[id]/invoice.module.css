@@ -1,0 +1,291 @@
+/* ─────────────────────────────────────────────────────────────
+   Invoice document.
+
+   Single source of truth: these sizes are the PRINT sizes, and the
+   on-screen preview uses them unchanged. The container is 794px wide —
+   the width of A4 at 96dpi — so what you see on screen is what lands on
+   the page. @media print below only handles paper concerns (page box,
+   page-break rules, dropping the screen shadow), never sizing.
+   ───────────────────────────────────────────────────────────── */
+.container {
+  width: 794px;
+  max-width: 100%;
+  /* a full A4 sheet — the document fills the page rather than stopping
+     halfway down it. Flex column so .termsContainer can be pinned to the
+     foot with margin-top:auto, absorbing any spare height. */
+  min-height: 297mm;
+  display: flex;
+  flex-direction: column;
+  margin: 0 auto;
+  background: #fff;
+  color: #333;
+  font-family: Arial, Helvetica, sans-serif;
+  /* matches the printed page margin so the preview is 1:1 */
+  padding: 12mm 10mm;
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
+}
+
+/* never let a block get vertically squashed if content runs long —
+   the sheet grows instead */
+.container > * {
+  flex-shrink: 0;
+}
+
+.header {
+  border-bottom: 2px solid #ffcc00;
+  padding-bottom: 9px;
+  margin-bottom: 13px;
+  display: flex;
+  justify-content: space-between;
+  /* bottom-aligned so Invoice #/Date sit against the address & phone
+     lines rather than floating against the company name */
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.companyBrand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.companyBrand img {
+  height: 20px;
+  width: auto;
+}
+
+.companyInfo h1 {
+  margin: 0;
+  color: #111;
+  font-size: 18px;
+  letter-spacing: 1px;
+}
+
+.companyInfo p {
+  margin: 1px 0 0;
+  font-size: 10px;
+  color: #666;
+}
+
+.invoiceMeta {
+  text-align: right;
+}
+
+.invoiceMeta p {
+  margin: 2px 0;
+  font-size: 11px;
+  font-weight: bold;
+  color: #333;
+}
+
+/* QR → /track/<tracking_code>, so a printed invoice is scannable.
+   76px ≈ 20mm on paper → ~0.6mm per module. */
+.qrBox {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.qrBox svg {
+  display: block;
+  width: 76px;
+  height: 76px;
+  border: 1px solid #e2e2e2;
+  padding: 2px;
+  background: #fff;
+}
+.qrBox span {
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #777;
+  font-weight: normal;
+}
+
+.detailsSection {
+  display: flex;
+  justify-content: space-between;
+  gap: 4%;
+  margin-bottom: 13px;
+  flex-wrap: wrap;
+}
+
+.box {
+  width: 48%;
+  border: 1px solid #ddd;
+  padding: 10px 12px;
+  background: #fafafa;
+  box-sizing: border-box;
+}
+
+.box h3 {
+  margin-top: 0;
+  margin-bottom: 5px;
+  font-size: 11px;
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 3px;
+  color: #444;
+}
+
+.box p {
+  margin: 3px 0;
+  font-size: 10.5px;
+  color: #333;
+}
+
+.shipmentDetails {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #ddd;
+  background: #fafafa;
+  padding: 7px 10px;
+  margin-bottom: 13px;
+  flex-wrap: wrap;
+}
+
+.shipmentDetails > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shipmentLabel {
+  font-size: 8.5px;
+  color: #777;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.shipmentValue {
+  font-size: 10.5px;
+  font-weight: bold;
+  color: #333;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 13px;
+}
+
+.table th,
+.table td {
+  border: 1px solid #ddd;
+  padding: 7px 9px;
+  font-size: 10.5px;
+  text-align: left;
+  color: #333;
+}
+
+.table th {
+  background-color: #222;
+  color: #fff;
+}
+
+.textRight {
+  text-align: right;
+}
+
+.textCenter {
+  text-align: center;
+}
+
+/* margin-left:auto rather than float:right — .container is a flex column
+   and floats are ignored on flex items */
+.totalsTable {
+  width: 270px;
+  margin-left: auto;
+  margin-bottom: 14px;
+  border-collapse: collapse;
+}
+
+.totalsTable td {
+  border: 1px solid #ddd;
+  padding: 6px 10px;
+  font-size: 10.5px;
+  color: #333;
+}
+
+/* label column reads as a header strip, matching the line table */
+.totalsTable tr td:first-child {
+  background: #fafafa;
+  color: #444;
+}
+
+/* grand total mirrors the dark table head */
+.totalsTable tr:last-child td {
+  background: #222;
+  color: #fff;
+  font-size: 11.5px;
+  border-color: #222;
+}
+
+.clear {
+  clear: both;
+}
+
+/* margin-top:auto pins the terms to the foot of the sheet; the spare
+   height lands between the totals and the terms. If content ever grows,
+   the auto margin simply collapses to 0. */
+.termsContainer {
+  border: 1px solid #ddd;
+  padding: 10px 12px;
+  background: #fafafa;
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.termsContainer h4 {
+  margin-top: 0;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  color: #222;
+}
+
+.termsContainer ol {
+  margin: 0;
+  padding-left: 15px;
+  font-size: 8.8px;
+  color: #555;
+  line-height: 1.45;
+}
+
+.termsContainer li {
+  margin-bottom: 2.5px;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Print. margin:0 on the page box is deliberate: with no margin box,
+   Chrome/Firefox have nowhere to draw their own header (date + page
+   title) and footer (URL + page number), so those disappear. The
+   physical margin is instead supplied by .container's padding, which
+   the on-screen preview already uses — keeping the two identical.
+   ───────────────────────────────────────────────────────────── */
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@media print {
+  .container {
+    width: 100%;
+    max-width: 100%;
+    box-shadow: none;
+    color: #000;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* never split these across pages */
+  .detailsSection,
+  .shipmentDetails,
+  .table,
+  .totalsTable,
+  .termsContainer {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

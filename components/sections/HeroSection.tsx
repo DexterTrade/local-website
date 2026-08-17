@@ -1,151 +1,90 @@
-"use client";
-import { Button } from "@/components/ui/button";
-import LightRays from "@/components/effects/SpotlightBackgroung";
-import Magnet from "@/components/effects/MagnetResolver";
-import TextType from "@/components/effects/TextTyping";
-import LogoLoop from "@/components/effects/FlagLoop";
-import ReactCountryFlag from "react-country-flag";
-import { Metadata } from "next";
-import { getCookie, sendMetaEvent } from "@/lib/meta-client";
-import { scrollToShippingForm } from "@/lib/scroll-to-shipping-form";
+import { createClient } from "@supabase/supabase-js";
+import { ArrowRight, Globe, Plane, Shield } from "@/components/site/icons";
 
-export const metadata: Metadata = {
-  title: "Global Logistics Made Simple | Dexter Logistics",
-  description:
-    "Ship worldwide with Dexter Logistics. DDP shipping, no hidden costs, and guaranteed peace of mind.",
-};
+async function getDestinationCount() {
+  try {
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    );
+    const { count } = await supabase
+      .from("countries")
+      .select("id", { count: "exact", head: true })
+      .eq("is_active", true);
+    return count ?? 0;
+  } catch {
+    return 0;
+  }
+}
 
-const countryCodes = ["US", "GB", "FR", "DE", "IN", "JP", "CN", "ZA", "BR", "CA"];
-
-export default function HeroSection() {
-  const techLogos = countryCodes.map((code) => ({
-    node: (
-      <ReactCountryFlag
-        countryCode={code}
-        svg
-        style={{
-          fontSize: "1.5em",
-          boxShadow: "0 0 8px rgba(0,0,0,0.15)",
-          borderRadius: "15px",
-        }}
-        title={code}
-      />
-    ),
-  }));
+const HeroSection = async () => {
+  const destinations = await getDestinationCount();
+  const year = new Date().getFullYear();
 
   return (
-    <section id="home" className="relative py-20 md:py-32 overflow-hidden">
-      {/* === Backgrounds === */}
-      <div className="absolute inset-0 -z-10">
-        <img
-          src="/banner-image-2.jpeg"
-          alt="Global logistics background"
-          className="w-full h-full object-cover opacity-20 md:opacity-40"
-        />
-        <div className="absolute inset-0 bg-linear-to-b from-black/30 to-background/90" />
-        <LightRays
-          raysOrigin="top-center"
-          raysColor="#00ffff"
-          raysSpeed={1.5}
-          lightSpread={0.8}
-          rayLength={1.2}
-          followMouse={true}
-          mouseInfluence={0.1}
-          noiseAmount={0.1}
-          distortion={0.05}
-        />
-      </div>
-
-      {/* === Hero Content === */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div
-          className="
-            grid grid-cols-1 md:grid-cols-2 gap-12 items-center
-            pb-24 md:pb-0
-          "
-        >
-          {/* 👆 Added `pb-24 md:pb-0` to add space only on mobile */}
+    <section className="hero" id="home">
+      <div className="wrap">
+        <div className="hero-grid">
           <div>
-            <h1 className="text-4xl md:text-5xl font-bold mb-6 leading-tight text-white">
-              <TextType
-                text={["Global Logistics Made Simple!"]}
-                typingSpeed={95}
-                pauseDuration={3500}
-                showCursor
-                cursorCharacter="|"
-              />
+            <div className="coord">
+              ◷ LAT 31.5666° N / LON 74.3654° E — MUGHALPURA, LAHORE, PK
+            </div>
+            <h1>
+              Freight that
+              <br />
+              moves the <em>whole</em>
+              <br />
+              world to you.
             </h1>
-            <p className="text-lg text-white/90 mb-8 leading-relaxed">
-              Dexter Logistics connects Pakistan to the world. From household
-              goods to commercial loads, we deliver with complete peace of mind.
+            <p className="sub">
+              Air, sea, and door-to-door DDP shipping from Pakistan — transparent per-kilo
+              pricing, real-time tracking, and cargo handled with care end to end.
             </p>
+            <div className="hero-actions">
+              <a href="#contact" className="btn btn-primary">
+                Get shipping price
+                <ArrowRight className="ico" width={16} height={16} />
+              </a>
+              <a href="#services" className="btn btn-out">
+                View services
+              </a>
+            </div>
+          </div>
 
-            <div className="flex flex-col sm:flex-row gap-4">
-              {/* <Magnet padding={200} magnetStrength={1}> */}
-                <Button
-                  size="lg"
-                  variant="secondary"
-                  className="rounded-2xl"
-                  onClick={() => {
-                    void sendMetaEvent({
-                      event_name: "Contact",
-                      user_data: {
-                        fbp: getCookie("_fbp"),
-                        fbc: getCookie("_fbc"),
-                      },
-                      custom_data: {
-                        channel: "website_form",
-                        placement: "hero",
-                        action: "scroll_to_shipping_form",
-                      },
-                    });
-                    scrollToShippingForm();
-                  }}
-                >
-                  Book Now
-                </Button>
-              {/* </Magnet> */}
-              <Button
-                size="lg"
-                variant="outline"
-                className="rounded-2xl border-foreground/40 text-foreground hover:bg-foreground/10 bg-transparent"
-                onClick={() => {
-                  void sendMetaEvent({
-                    event_name: "ViewContent",
-                    user_data: {
-                      fbp: getCookie("_fbp"),
-                      fbc: getCookie("_fbc"),
-                    },
-                    custom_data: {
-                      content_type: "section",
-                      content_name: "footer",
-                    },
-                  });
-                  const target = document.getElementById("footer");
-                  if (target) {
-                    target.scrollIntoView({ behavior: "smooth", block: "start" });
-                  }
-                }}
-              >
-                Learn More
-              </Button>
+          <div className="hero-side">
+            <div className="hd">
+              <span>MANIFEST // {year}</span>
+              <span className="live">
+                <span className="blip" />
+                LIVE
+              </span>
+            </div>
+            <div className="row">
+              <span className="k">Destinations</span>
+              <span className="v">
+                <Globe className="ico" />
+                {destinations > 0 ? `${destinations}+` : "15+"}
+              </span>
+            </div>
+            <div className="row">
+              <span className="k">Air delivery</span>
+              <span className="v">
+                <Plane className="ico" />
+                7-Day
+              </span>
+            </div>
+            <div className="row">
+              <span className="k">Cargo tracked</span>
+              <span className="v">
+                <Shield className="ico" />
+                100%
+              </span>
             </div>
           </div>
         </div>
       </div>
-
-      {/* === Flags Loop === */}
-      <div className="absolute bottom-0 left-0 w-full z-20">
-        <LogoLoop
-          logos={techLogos}
-          speed={120}
-          direction="left"
-          logoHeight={48}
-          gap={40}
-          pauseOnHover
-          scaleOnHover
-        />
-      </div>
     </section>
   );
-}
+};
+
+export default HeroSection;
