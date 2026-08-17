@@ -26,6 +26,12 @@ import {
   isWeightUnit,
   toKg,
 } from "@/lib/weight";
+import {
+  buildWhatsAppShareUrl,
+  normaliseForStorage,
+  toWhatsAppNumber,
+} from "@/lib/phone";
+import { getSiteUrl } from "@/lib/site";
 import ReactFlagsSelect from "react-flags-select";
 import ReactCountryFlag from "react-country-flag";
 
@@ -490,14 +496,24 @@ export default function AdminPage() {
     setError("");
     setMessage("");
     try {
+      if (!senderPhone.ok || !receiverPhone.ok) {
+        setError(
+          !senderPhone.ok
+            ? `Sender number: ${senderPhone.reason}`
+            : `Receiver number: ${receiverPhone.reason}`,
+        );
+        setLoading(false);
+        return;
+      }
+
       const statusId = Number(orderForm.status_id);
       const toNum = (v: string) => (v.trim() === "" ? null : parseFloat(v));
       const payload = {
         sender_name: orderForm.sender_name.trim(),
-        sender_number: orderForm.sender_number.trim(),
+        sender_number: senderPhone.value ?? orderForm.sender_number.trim(),
         sender_address: orderForm.sender_address.trim() || null,
         receiver_name: orderForm.receiver_name.trim(),
-        receiver_number: orderForm.receiver_number.trim(),
+        receiver_number: receiverPhone.value ?? orderForm.receiver_number.trim(),
         receiver_address: orderForm.receiver_address.trim() || null,
         weight: toNum(orderForm.weight),
         weight_unit: orderForm.weight_unit,
@@ -546,6 +562,9 @@ export default function AdminPage() {
             .insert({ parcel_id: created.id, status_id: statusId });
         }
         setMessage("Order created.");
+        // Notify the sender. Deliberately after the parcel is saved and
+        // never allowed to throw — a messaging outage must not lose a booking.
+        if (created) void notifySender(created.id);
       }
 
       if (parcelId) {
@@ -749,6 +768,87 @@ export default function AdminPage() {
     Math.abs(enteredTotal - suggestedTotal) > 0.01;
 
   // ── Order form open/close with an unsaved-changes guard ───────────────────
+  // ── Phone validation ─────────────────────────────────────────────────────
+  // Sender books from Pakistan, so a local 03… can be assumed as +92.
+  // Receiver is international, so it must carry its own country code.
+  const senderPhone = normaliseForStorage(orderForm.sender_number, "92");
+  const receiverPhone = normaliseForStorage(orderForm.receiver_number);
+
+  const phoneHint = (check: ReturnType<typeof normaliseForStorage>, raw: string) => {
+    if (!raw.trim()) return "Stored in international format, e.g. +92 300 1234567.";
+    if (check.ok) {
+      return (
+        <span className="text-emerald-500">Will be saved as {check.value}</span>
+      );
+    }
+    return <span className="text-destructive">{check.reason}</span>;
+  };
+
+  // rewrite the field to canonical form once the admin leaves it
+  const normaliseOnBlur = (key: "sender_number" | "receiver_number", cc?: string) => () => {
+    const check = normaliseForStorage(orderForm[key], cc);
+    if (check.ok && check.value && check.value !== orderForm[key]) {
+      setOrderForm((f) => ({ ...f, [key]: check.value as string }));
+    }
+  };
+
+  /**
+   * Fire the WhatsApp Business API notification for a freshly created parcel.
+   * Silent when the integration isn't configured (501) so the admin isn't
+   * nagged about a feature they haven't set up.
+   */
+  const notifySender = async (parcelId: string) => {
+    try {
+      const { data: p } = await supabase
+        .from("parcel")
+        .select("tracking_code, sender_name, sender_number")
+        .eq("id", parcelId)
+        .maybeSingle();
+      if (!p) return;
+
+      const { data: { session: s } } = await supabase.auth.getSession();
+      if (!s) return;
+
+      const res = await fetch("/api/whatsapp/send", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${s.access_token}`,
+        },
+        body: JSON.stringify({
+          to: p.sender_number,
+          name: p.sender_name,
+          trackingCode: p.tracking_code,
+          link: `${getSiteUrl()}/track/${p.tracking_code}`,
+        }),
+      });
+
+      if (res.status === 501) return; // not configured — stay quiet
+      const out = await res.json().catch(() => ({}));
+      setMessage(
+        out?.ok
+          ? `Order created. Invoice link sent to ${p.sender_name} on WhatsApp.`
+          : `Order created, but the WhatsApp message failed: ${out?.error ?? "unknown error"}. Use the Share button to send it manually.`,
+      );
+    } catch {
+      // network/unexpected — the order is already saved, Share remains available
+    }
+  };
+
+  // ── Share the invoice link with the sender on WhatsApp ───────────────────
+  // Click-to-chat: opens WhatsApp with the message pre-filled for the admin
+  // to send. Sending automatically would need the WhatsApp Business API.
+  const shareInvoiceUrl = (p: Parcel) => {
+    const link = `${getSiteUrl()}/track/${p.tracking_code}`;
+    const message =
+      `Hello ${p.sender_name},\n\n` +
+      `Your shipment with Dexter Logistics has been booked.\n\n` +
+      `Tracking / Invoice #: ${p.tracking_code}\n` +
+      `Status: ${p.parcel_status?.lable ?? "—"}\n\n` +
+      `Track your parcel and download your invoice here:\n${link}`;
+    return buildWhatsAppShareUrl(p.sender_number, message);
+  };
+
   const closeOrderForm = () => {
     const dirty = JSON.stringify(orderForm) !== orderFormSnapshot;
     if (dirty && !window.confirm("Discard unsaved changes to this order?")) return;
@@ -1332,13 +1432,29 @@ export default function AdminPage() {
                           >
                             Open the full customer page ↗
                           </a>
-                          <button
-                            type="button"
-                            onClick={() => previewFrame.current?.contentWindow?.print()}
-                            className="h-10 px-6 bg-primary text-primary-foreground text-sm font-medium"
-                          >
-                            Download / Print
-                          </button>
+                          <div className="flex items-center gap-2">
+                            {(() => {
+                              const url = shareInvoiceUrl(previewParcel);
+                              if (!url) return null;
+                              return (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="h-10 px-5 inline-flex items-center border border-emerald-500/50 text-emerald-500 text-sm font-medium hover:bg-emerald-500/10"
+                                >
+                                  Share on WhatsApp
+                                </a>
+                              );
+                            })()}
+                            <button
+                              type="button"
+                              onClick={() => previewFrame.current?.contentWindow?.print()}
+                              className="h-10 px-6 bg-primary text-primary-foreground text-sm font-medium"
+                            >
+                              Download / Print
+                            </button>
+                          </div>
                         </div>
                       </>
                     )}
@@ -1411,13 +1527,16 @@ export default function AdminPage() {
                       {field(
                         "Sender Number *",
                         <input
-                          type="text"
-                          placeholder="e.g. 0300-1234567"
+                          type="tel"
+                          inputMode="tel"
+                          placeholder="e.g. 0300 1234567 or +92 300 1234567"
                           value={orderForm.sender_number}
                           onChange={(e) => setOrderForm((f) => ({ ...f, sender_number: e.target.value }))}
+                          onBlur={normaliseOnBlur("sender_number", "92")}
                           className={inputCls}
                           required
                         />,
+                        phoneHint(senderPhone, orderForm.sender_number),
                       )}
                       {field(
                         "Sender Address *",
@@ -1449,15 +1568,18 @@ export default function AdminPage() {
                       {field(
                         "Receiver Number *",
                         <input
-                          type="text"
+                          type="tel"
+                          inputMode="tel"
                           placeholder="e.g. +44 7911 123456"
                           value={orderForm.receiver_number}
                           onChange={(e) =>
                             setOrderForm((f) => ({ ...f, receiver_number: e.target.value }))
                           }
+                          onBlur={normaliseOnBlur("receiver_number")}
                           className={inputCls}
                           required
                         />,
+                        phoneHint(receiverPhone, orderForm.receiver_number),
                       )}
                       {field(
                         "Receiver Address *",
@@ -1874,6 +1996,39 @@ export default function AdminPage() {
                                   >
                                     Preview
                                   </button>
+                                  {(() => {
+                                    const url = shareInvoiceUrl(p);
+                                    const { confident } = toWhatsAppNumber(p.sender_number);
+                                    if (!url) {
+                                      return (
+                                        <span
+                                          title={`Can't build a WhatsApp link from "${p.sender_number}"`}
+                                          className="text-xs px-3 py-1 rounded-md border border-border text-foreground/30 cursor-not-allowed"
+                                        >
+                                          Share
+                                        </span>
+                                      );
+                                    }
+                                    return (
+                                      <a
+                                        href={url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title={
+                                          confident
+                                            ? `Send the invoice link to ${p.sender_name} on WhatsApp`
+                                            : `Check the number first — "${p.sender_number}" has no country code, assuming it as-is`
+                                        }
+                                        className={`text-xs px-3 py-1 rounded-md border ${
+                                          confident
+                                            ? "border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10"
+                                            : "border-amber-500/50 text-amber-500 hover:bg-amber-500/10"
+                                        }`}
+                                      >
+                                        {confident ? "Share" : "Share ⚠"}
+                                      </a>
+                                    );
+                                  })()}
                                   <button
                                     type="button"
                                     onClick={() => void openEditForm(p)}
