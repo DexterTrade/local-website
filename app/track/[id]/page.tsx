@@ -113,7 +113,10 @@ function TrackResultView() {
 
   // Admin-controlled: some customers only ever see the tracking timeline,
   // never the invoice document, regardless of whether one was entered.
-  const showInvoice = parcel?.show_invoice !== false;
+  // Doesn't apply in admin preview (?preview=1, only ever used by the admin
+  // panel's own preview modal) — the admin can always see/share the invoice
+  // even when it's hidden from that customer's public tracking page.
+  const showInvoice = preview || parcel?.show_invoice !== false;
 
   // Position of the current status in the overall progression, for the bar.
   const stepIndex = parcel ? statusSteps.findIndex((s) => s.id === parcel.status_id) : -1;
