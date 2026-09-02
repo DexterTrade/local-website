@@ -60,7 +60,8 @@ create table if not exists public.parcel (
   created_at           timestamp without time zone not null default now(),
   updated_at           timestamp without time zone,
   delivered_at         timestamp without time zone,
-  duty_added           boolean not null default false
+  duty_added           boolean not null default false,
+  show_invoice         boolean not null default true
 );
 
 -- ── Tables depending on parcel ───────────────────────────────────────────────
@@ -90,20 +91,43 @@ create table if not exists public.parcel_invoice (
 );
 
 -- ── Tracking code auto-generation ────────────────────────────────────────────
--- e.g. DEX0802601 = DEX + MM(08) + "0" + YY(26) + "0" + global sequence(1).
+-- e.g. DEX080260XK4P9Q = DEX + MM(08) + "0" + YY(26) + "0" + 6 random chars.
+-- Random (not sequential) so a tracking code can't be guessed from another
+-- customer's. Charset avoids 0/O/1/I/L to prevent read-aloud mix-ups.
+
+create or replace function public.random_tracking_suffix(len int default 6)
+returns text
+language sql
+as $$
+  select string_agg(
+    substr(chars, (random() * length(chars))::int + 1, 1),
+    ''
+  )
+  from (select 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' as chars) c,
+       generate_series(1, len);
+$$;
 
 create or replace function public.set_parcel_tracking_code()
 returns trigger
 language plpgsql
 as $$
+declare
+  candidate text;
+  tries int := 0;
 begin
   if new.tracking_code is null then
-    new.tracking_code := 'DEX'
-      || to_char(new.created_at, 'MM')
-      || '0'
-      || to_char(new.created_at, 'YY')
-      || '0'
-      || nextval('public.parcel_tracking_seq')::text;
+    loop
+      candidate := 'DEX'
+        || to_char(new.created_at, 'MM')
+        || '0'
+        || to_char(new.created_at, 'YY')
+        || '0'
+        || public.random_tracking_suffix(6);
+      tries := tries + 1;
+      exit when tries > 20
+        or not exists (select 1 from public.parcel where tracking_code = candidate);
+    end loop;
+    new.tracking_code := candidate;
   end if;
   return new;
 end;

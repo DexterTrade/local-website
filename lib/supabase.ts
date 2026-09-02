@@ -55,6 +55,7 @@ export type Parcel = {
   updated_at: string | null;
   delivered_at: string | null;
   duty_added: boolean;
+  show_invoice: boolean;
   parcel_status?: ParcelStatus;
   feight_type?: FreightType;
 };

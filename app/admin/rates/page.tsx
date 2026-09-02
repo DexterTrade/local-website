@@ -62,6 +62,7 @@ const EMPTY_ORDER = {
   booking_location: "",
   status_id: "",
   freight_type_id: "",
+  show_invoice: true,
   rate_per_kg: "",
   description_of_goods: "",
   misc_charges: "",
@@ -481,6 +482,7 @@ export default function AdminPage() {
       booking_location: parcel.booking_location ?? "",
       status_id: String(parcel.status_id),
       freight_type_id: String(parcel.freight_type_id),
+      show_invoice: parcel.show_invoice ?? true,
       rate_per_kg: invoice?.rate_per_kg != null ? String(invoice.rate_per_kg) : "",
       description_of_goods: invoice?.description_of_goods ?? "",
       misc_charges: invoice?.misc_charges != null ? String(invoice.misc_charges) : "",
@@ -522,6 +524,7 @@ export default function AdminPage() {
         booking_location: orderForm.booking_location.trim() || null,
         status_id: statusId,
         freight_type_id: Number(orderForm.freight_type_id),
+        show_invoice: orderForm.show_invoice,
       };
       const invoicePayload = {
         rate_per_kg: toNum(orderForm.rate_per_kg),
@@ -1718,6 +1721,24 @@ export default function AdminPage() {
                       )}
                       {formSection("04", "Invoice", "what the customer pays")}
                       {field(
+                        "Customer view",
+                        <label className="flex h-10 items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={orderForm.show_invoice ?? true}
+                            onChange={(e) =>
+                              setOrderForm((f) => ({ ...f, show_invoice: e.target.checked }))
+                            }
+                            className="h-4 w-4 rounded border-input"
+                          />
+                          Show invoice to customer
+                        </label>,
+                        orderForm.show_invoice
+                          ? "The /track page shows tracking + the invoice document."
+                          : "The /track page shows tracking only — no invoice document.",
+                        "md:col-span-4",
+                      )}
+                      {field(
                         "Rate per kg (₨) *",
                         <input
                           type="number"
@@ -1971,6 +1992,14 @@ export default function AdminPage() {
                                 <span className="inline-block rounded-full bg-primary/10 text-primary text-xs px-2 py-0.5">
                                   {p.parcel_status?.lable ?? p.status_id}
                                 </span>
+                                {!p.show_invoice && (
+                                  <span
+                                    title="Customer sees tracking only — invoice is hidden"
+                                    className="ml-1.5 inline-block rounded-full bg-muted text-foreground/60 text-xs px-2 py-0.5"
+                                  >
+                                    Tracking only
+                                  </span>
+                                )}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap text-foreground/70">
                                 {new Date(p.created_at).toLocaleDateString()}

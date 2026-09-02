@@ -111,6 +111,10 @@ function TrackResultView() {
   // preview/staging host still points customers at production.
   const trackUrl = parcel ? `${getSiteUrl()}/track/${parcel.tracking_code}` : "";
 
+  // Admin-controlled: some customers only ever see the tracking timeline,
+  // never the invoice document, regardless of whether one was entered.
+  const showInvoice = parcel?.show_invoice !== false;
+
   // Position of the current status in the overall progression, for the bar.
   const stepIndex = parcel ? statusSteps.findIndex((s) => s.id === parcel.status_id) : -1;
   const stepCount = statusSteps.length;
@@ -145,7 +149,7 @@ function TrackResultView() {
               <ArrowLeft className="h-4 w-4" />
               Back to search
             </Link>
-            {invoice && (
+            {invoice && showInvoice && (
               <button type="button" onClick={() => window.print()} className="btn btn-primary">
                 <Download className="h-4 w-4" />
                 Download Invoice
@@ -219,7 +223,7 @@ function TrackResultView() {
           )}
 
           {!loading && parcel && (
-            <div className={preview ? "" : "track-grid"}>
+            <div className={preview || !showInvoice ? "" : "track-grid"}>
               {/* ── Status column (screen only) ─────────────────────── */}
               <div className={`track-status-wrap print:hidden ${preview ? "hidden" : ""}`}>
               <aside className="track-status">
@@ -282,6 +286,7 @@ function TrackResultView() {
               </div>
 
               {/* ── Invoice column (this is what prints/downloads) ──── */}
+              {showInvoice && (
               <div className="h-full">
               {!invoice ? (
                 <div className="print:hidden h-full min-h-[680px] flex flex-col items-center justify-center gap-3 border border-line-2 bg-navy-2 px-6 py-10 text-center">
@@ -481,6 +486,7 @@ function TrackResultView() {
               )}
 
               </div>
+              )}
             </div>
           )}
         </div>
