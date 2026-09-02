@@ -12,12 +12,14 @@ import {
 } from "@/components/ui/dialog";
 import {
   supabase,
+  type ContainerSize,
   type Country,
   type FreightType,
   type Parcel,
   type ParcelHistory,
   type ParcelInvoice,
   type ParcelStatus,
+  type ShipmentType,
 } from "@/lib/supabase";
 import {
   DEFAULT_WEIGHT_UNIT,
@@ -55,6 +57,9 @@ const EMPTY_ORDER = {
   receiver_name: "",
   receiver_number: "",
   receiver_address: "",
+  shipment_type: "LCL" as ShipmentType,
+  container_size: "" as ContainerSize | "",
+  cbm: "",
   weight: "",
   weight_unit: DEFAULT_WEIGHT_UNIT as string,
   no_of_boxes: "",
@@ -475,6 +480,9 @@ export default function AdminPage() {
       receiver_name: parcel.receiver_name,
       receiver_number: parcel.receiver_number,
       receiver_address: parcel.receiver_address ?? "",
+      shipment_type: parcel.shipment_type ?? "LCL",
+      container_size: (parcel.container_size ?? "") as ContainerSize | "",
+      cbm: parcel.cbm != null ? String(parcel.cbm) : "",
       weight: parcel.weight != null ? String(parcel.weight) : "",
       weight_unit: isWeightUnit(parcel.weight_unit) ? parcel.weight_unit : DEFAULT_WEIGHT_UNIT,
       no_of_boxes: parcel.no_of_boxes != null ? String(parcel.no_of_boxes) : "",
@@ -508,6 +516,16 @@ export default function AdminPage() {
         return;
       }
 
+      if (isFCL && !orderForm.container_size) {
+        setError("Container size is required for FCL shipments.");
+        setLoading(false);
+        return;
+      }
+      // Defensive: a shipment type only makes sense for the freight types
+      // that support containers (sea/land) — if the selected freight type
+      // doesn't, save as LCL regardless of stale form state.
+      const effectiveShipmentType = allowsContainer ? orderForm.shipment_type : "LCL";
+
       const statusId = Number(orderForm.status_id);
       const toNum = (v: string) => (v.trim() === "" ? null : parseFloat(v));
       const payload = {
@@ -517,17 +535,20 @@ export default function AdminPage() {
         receiver_name: orderForm.receiver_name.trim(),
         receiver_number: receiverPhone.value ?? orderForm.receiver_number.trim(),
         receiver_address: orderForm.receiver_address.trim() || null,
+        shipment_type: effectiveShipmentType,
+        container_size: isFCL ? orderForm.container_size || null : null,
+        cbm: isFCL ? toNum(orderForm.cbm) : null,
         weight: toNum(orderForm.weight),
         weight_unit: orderForm.weight_unit,
         no_of_boxes: toNum(orderForm.no_of_boxes),
-        dim_weight: toNum(orderForm.dim_weight),
+        dim_weight: isFCL ? null : toNum(orderForm.dim_weight),
         booking_location: orderForm.booking_location.trim() || null,
         status_id: statusId,
         freight_type_id: Number(orderForm.freight_type_id),
         show_invoice: orderForm.show_invoice,
       };
       const invoicePayload = {
-        rate_per_kg: toNum(orderForm.rate_per_kg),
+        rate_per_kg: isFCL ? null : toNum(orderForm.rate_per_kg),
         description_of_goods: orderForm.description_of_goods.trim() || null,
         misc_charges: toNum(orderForm.misc_charges),
         total_amount: toNum(orderForm.total_amount),
@@ -735,9 +756,21 @@ export default function AdminPage() {
     }
   };
 
+  // Containers (LCL/FCL) are a sea/land-freight concept — air freight always
+  // follows the plain LCL form, so the shipment-type choice only shows once
+  // a freight type that supports it is selected.
+  const selectedFreightType = freightTypes.find(
+    (ft) => String(ft.id) === orderForm.freight_type_id,
+  );
+  const allowsContainer =
+    selectedFreightType?.code === "by_sea" || selectedFreightType?.code === "by_land";
+
   // ── Live invoice math ─────────────────────────────────────────────────────
   // Advisory only: total_amount stays a manual entry, but the admin shouldn't
   // have to do the arithmetic in their head to know what it should be.
+  // FCL is billed as a flat container rate, not per kg, so none of this
+  // rate × weight math applies — it's LCL-only.
+  const isFCL = allowsContainer && orderForm.shipment_type === "FCL";
   const money = (n: number) =>
     `₨${n.toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
 
@@ -759,7 +792,7 @@ export default function AdminPage() {
   const billableKg = toKg(chargeable.value, weightUnit);
 
   const freightAmount =
-    billableKg != null && Number.isFinite(parsedRate) ? billableKg * parsedRate : null;
+    !isFCL && billableKg != null && Number.isFinite(parsedRate) ? billableKg * parsedRate : null;
   const suggestedTotal =
     freightAmount != null
       ? freightAmount + (Number.isFinite(parsedMisc) ? parsedMisc : 0)
@@ -1601,7 +1634,86 @@ export default function AdminPage() {
                       )}
                       {formSection("03", "Shipment", "what's being moved")}
                       {field(
-                        "Weight *",
+                        "Freight Type *",
+                        <select
+                          value={orderForm.freight_type_id}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            const ft = freightTypes.find((f) => String(f.id) === id);
+                            const stillAllowsContainer =
+                              ft?.code === "by_sea" || ft?.code === "by_land";
+                            setOrderForm((f) => ({
+                              ...f,
+                              freight_type_id: id,
+                              ...(!stillAllowsContainer
+                                ? {
+                                    shipment_type: "LCL" as ShipmentType,
+                                    container_size: "" as ContainerSize | "",
+                                    cbm: "",
+                                  }
+                                : {}),
+                            }));
+                          }}
+                          className={selectCls}
+                          required
+                        >
+                          <option value="">Select freight type</option>
+                          {freightTypes.map((ft) => (
+                            <option key={ft.id} value={ft.id}>
+                              {ft.lable}
+                            </option>
+                          ))}
+                        </select>,
+                        !selectedFreightType
+                          ? "Sea and land freight can be booked as FCL; air always follows the standard form."
+                          : undefined,
+                      )}
+                      {allowsContainer &&
+                        field(
+                          "Shipment Type *",
+                          <div className="flex h-10 items-center gap-5 text-sm">
+                            {(["LCL", "FCL"] as ShipmentType[]).map((t) => (
+                              <label key={t} className="flex items-center gap-1.5">
+                                <input
+                                  type="radio"
+                                  name="shipment_type"
+                                  value={t}
+                                  checked={orderForm.shipment_type === t}
+                                  onChange={() =>
+                                    setOrderForm((f) => ({ ...f, shipment_type: t }))
+                                  }
+                                  className="h-4 w-4"
+                                />
+                                {t}
+                              </label>
+                            ))}
+                          </div>,
+                          isFCL
+                            ? "Full Container Load — billed as a flat container rate."
+                            : "Less than Container Load — billed per kg.",
+                          "md:col-span-4",
+                        )}
+                      {isFCL &&
+                        field(
+                          "Container Size *",
+                          <select
+                            value={orderForm.container_size}
+                            onChange={(e) =>
+                              setOrderForm((f) => ({
+                                ...f,
+                                container_size: e.target.value as ContainerSize | "",
+                              }))
+                            }
+                            className={selectCls}
+                            required
+                          >
+                            <option value="">Select container size</option>
+                            <option value="20ft">20 ft</option>
+                            <option value="40ft">40 ft</option>
+                          </select>,
+                        )}
+                      {field(
+                        isFCL ? "Weight (optional)" : "Weight *",
                         <div className="flex gap-2">
                           <input
                             type="number"
@@ -1614,7 +1726,7 @@ export default function AdminPage() {
                               setOrderForm((f) => ({ ...f, weight: e.target.value }))
                             }
                             className={inputFlexCls}
-                            required
+                            required={!isFCL}
                           />
                           <select
                             value={orderForm.weight_unit}
@@ -1631,32 +1743,51 @@ export default function AdminPage() {
                             ))}
                           </select>
                         </div>,
-                        weightUnit !== "kg" && billableKg != null ? (
-                          <span className="text-amber-500">
-                            Billed as {billableKg.toFixed(3)} kg (rate is per kg).
-                          </span>
-                        ) : (
-                          "Unit applies to DIM weight too. Rates are quoted per kg."
-                        ),
+                        isFCL
+                          ? "Optional for FCL — the container is billed flat, not by weight."
+                          : weightUnit !== "kg" && billableKg != null ? (
+                              <span className="text-amber-500">
+                                Billed as {billableKg.toFixed(3)} kg (rate is per kg).
+                              </span>
+                            ) : (
+                              "Unit applies to DIM weight too. Rates are quoted per kg."
+                            ),
                       )}
+                      {isFCL
+                        ? field(
+                            "CBM (optional)",
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.001"
+                              inputMode="decimal"
+                              placeholder="e.g. 28"
+                              value={orderForm.cbm}
+                              onChange={(e) =>
+                                setOrderForm((f) => ({ ...f, cbm: e.target.value }))
+                              }
+                              className={inputCls}
+                            />,
+                            "Cubic meters — the container's volume, if known.",
+                          )
+                        : field(
+                            `DIM Weight (Total, ${weightUnit}) *`,
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.001"
+                              inputMode="decimal"
+                              placeholder="e.g. 4.5"
+                              value={orderForm.dim_weight}
+                              onChange={(e) =>
+                                setOrderForm((f) => ({ ...f, dim_weight: e.target.value }))
+                              }
+                              className={inputCls}
+                              required
+                            />,
+                          )}
                       {field(
-                        `DIM Weight (Total, ${weightUnit}) *`,
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.001"
-                          inputMode="decimal"
-                          placeholder="e.g. 4.5"
-                          value={orderForm.dim_weight}
-                          onChange={(e) =>
-                            setOrderForm((f) => ({ ...f, dim_weight: e.target.value }))
-                          }
-                          className={inputCls}
-                          required
-                        />,
-                      )}
-                      {field(
-                        "No of Packages *",
+                        isFCL ? "No of Packages (optional)" : "No of Packages *",
                         <input
                           type="number"
                           min="0"
@@ -1667,7 +1798,7 @@ export default function AdminPage() {
                             setOrderForm((f) => ({ ...f, no_of_boxes: e.target.value }))
                           }
                           className={inputCls}
-                          required
+                          required={!isFCL}
                         />,
                       )}
                       {field(
@@ -1682,24 +1813,6 @@ export default function AdminPage() {
                           className={inputCls}
                           required
                         />,
-                      )}
-                      {field(
-                        "Freight Type *",
-                        <select
-                          value={orderForm.freight_type_id}
-                          onChange={(e) =>
-                            setOrderForm((f) => ({ ...f, freight_type_id: e.target.value }))
-                          }
-                          className={selectCls}
-                          required
-                        >
-                          <option value="">Select freight type</option>
-                          {freightTypes.map((ft) => (
-                            <option key={ft.id} value={ft.id}>
-                              {ft.lable}
-                            </option>
-                          ))}
-                        </select>,
                       )}
                       {field(
                         "Status *",
@@ -1738,35 +1851,36 @@ export default function AdminPage() {
                           : "The /track page shows tracking only — no invoice document.",
                         "md:col-span-4",
                       )}
-                      {field(
-                        "Rate per kg (₨) *",
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          inputMode="decimal"
-                          placeholder="e.g. 500"
-                          value={orderForm.rate_per_kg}
-                          onChange={(e) =>
-                            setOrderForm((f) => ({ ...f, rate_per_kg: e.target.value }))
-                          }
-                          className={inputCls}
-                          required
-                        />,
-                        freightAmount != null && billableKg != null ? (
-                          <>
-                            Freight: {billableKg.toFixed(3)} kg × {money(parsedRate)} ={" "}
-                            <strong>{money(freightAmount)}</strong>
-                            <span className="block text-foreground/50">
-                              Billed on the greater of actual vs DIM —{" "}
-                              {chargeable.basis === "dim" ? "dimensional" : "actual"} (
-                              {chargeable.value} {weightUnit})
-                            </span>
-                          </>
-                        ) : (
-                          "Enter a weight above to see the freight subtotal."
-                        ),
-                      )}
+                      {!isFCL &&
+                        field(
+                          "Rate per kg (₨) *",
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            inputMode="decimal"
+                            placeholder="e.g. 500"
+                            value={orderForm.rate_per_kg}
+                            onChange={(e) =>
+                              setOrderForm((f) => ({ ...f, rate_per_kg: e.target.value }))
+                            }
+                            className={inputCls}
+                            required
+                          />,
+                          freightAmount != null && billableKg != null ? (
+                            <>
+                              Freight: {billableKg.toFixed(3)} kg × {money(parsedRate)} ={" "}
+                              <strong>{money(freightAmount)}</strong>
+                              <span className="block text-foreground/50">
+                                Billed on the greater of actual vs DIM —{" "}
+                                {chargeable.basis === "dim" ? "dimensional" : "actual"} (
+                                {chargeable.value} {weightUnit})
+                              </span>
+                            </>
+                          ) : (
+                            "Enter a weight above to see the freight subtotal."
+                          ),
+                        )}
                       {field(
                         "Customs / Packing / Misc. Charges (₨) *",
                         <input
@@ -1950,6 +2064,7 @@ export default function AdminPage() {
                         <thead className="bg-muted sticky top-0">
                           <tr>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Tracking ID</th>
+                            <th className="text-left px-4 py-3 whitespace-nowrap">Type</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Sender</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Receiver</th>
                             <th className="text-left px-4 py-3 whitespace-nowrap">Weight</th>
@@ -1974,6 +2089,13 @@ export default function AdminPage() {
                                     });
                                   }}
                                 />
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <span className="inline-block rounded-full bg-muted text-foreground/70 text-xs px-2 py-0.5">
+                                  {p.shipment_type === "FCL"
+                                    ? `FCL${p.container_size ? ` · ${p.container_size}` : ""}`
+                                    : "LCL"}
+                                </span>
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap">
                                 <div className="font-medium">{p.sender_name}</div>

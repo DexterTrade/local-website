@@ -54,6 +54,11 @@ create table if not exists public.parcel (
   no_of_boxes          integer,
   dim_weight           numeric,
   booking_location     text,
+  shipment_type        text not null default 'LCL'
+    check (shipment_type in ('LCL', 'FCL')),
+  container_size       text
+    check (container_size in ('20ft', '40ft')),
+  cbm                  numeric,
   status_id            bigint not null references public.parcel_status (id),
   freight_type_id      bigint not null references public.feight_type (id),
   estimated_delivery   timestamp without time zone,

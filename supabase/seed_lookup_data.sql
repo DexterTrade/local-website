@@ -15,7 +15,8 @@ on conflict (id) do nothing;
 
 insert into public.feight_type (id, code, lable, sort_order) overriding system value values
   (1, 'by_air', 'AIR FREIGHT', 1),
-  (2, 'by_sea', 'SEA FREIGHT', 2)
+  (2, 'by_sea', 'SEA FREIGHT', 2),
+  (3, 'by_land', 'LAND FREIGHT', 3)
 on conflict (id) do nothing;
 
 -- Keep each identity sequence in sync so future inserts continue after the

@@ -3,6 +3,9 @@ import type { WeightUnit } from "./weight";
 
 export type { WeightUnit };
 
+export type ShipmentType = "LCL" | "FCL";
+export type ContainerSize = "20ft" | "40ft";
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
@@ -48,6 +51,9 @@ export type Parcel = {
   no_of_boxes: number | null;
   dim_weight: number | null;
   booking_location: string | null;
+  shipment_type: ShipmentType;
+  container_size: ContainerSize | null;
+  cbm: number | null;
   status_id: number;
   freight_type_id: number;
   estimated_delivery: string | null;

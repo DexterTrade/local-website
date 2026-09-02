@@ -96,12 +96,22 @@ function TrackResultView() {
     })();
   }, [id]);
 
+  const isFCL = parcel?.shipment_type === "FCL";
+
   // Freight bills on the GREATER of actual vs dimensional weight, then
-  // converts to kg because rate_per_kg is per kilo.
+  // converts to kg because rate_per_kg is per kilo. FCL doesn't bill per kg
+  // at all — it's a flat container rate, so the line-item amount is just
+  // whatever's left of the manually-entered total after misc charges.
   const chargeable = chargeableWeight(parcel?.weight, parcel?.dim_weight);
   const billableKg = toKg(chargeable.value, parcel?.weight_unit);
   const rate = invoice?.rate_per_kg ?? null;
-  const freightAmount = rate != null && billableKg != null ? rate * billableKg : null;
+  const freightAmount = isFCL
+    ? invoice?.total_amount != null
+      ? invoice.total_amount - (invoice.misc_charges ?? 0)
+      : null
+    : rate != null && billableKg != null
+      ? rate * billableKg
+      : null;
 
   const statusLabel = parcel?.parcel_status?.lable ?? String(parcel?.status_id ?? "");
   const freightLabel = parcel?.feight_type?.lable ?? String(parcel?.freight_type_id ?? "");
@@ -368,6 +378,26 @@ function TrackResultView() {
                       <span className={styles.shipmentValue}>{freightLabel}</span>
                     </div>
                     <div>
+                      <span className={styles.shipmentLabel}>Shipment Type</span>
+                      <span className={styles.shipmentValue}>
+                        {isFCL ? "FCL (Full Container)" : "LCL"}
+                      </span>
+                    </div>
+                    {isFCL && (
+                      <div>
+                        <span className={styles.shipmentLabel}>Container Size</span>
+                        <span className={styles.shipmentValue}>
+                          {parcel.container_size ?? "-"}
+                        </span>
+                      </div>
+                    )}
+                    {isFCL && parcel.cbm != null && (
+                      <div>
+                        <span className={styles.shipmentLabel}>CBM</span>
+                        <span className={styles.shipmentValue}>{parcel.cbm}</span>
+                      </div>
+                    )}
+                    <div>
                       <span className={styles.shipmentLabel}>No of Packages</span>
                       <span className={styles.shipmentValue}>{parcel.no_of_boxes ?? "-"}</span>
                     </div>
@@ -383,8 +413,8 @@ function TrackResultView() {
                     <thead>
                       <tr>
                         <th>Description</th>
-                        <th className={styles.textCenter}>Weight</th>
-                        <th className={styles.textCenter}>Dim. Weight</th>
+                        <th className={styles.textCenter}>{isFCL ? "Container" : "Weight"}</th>
+                        <th className={styles.textCenter}>{isFCL ? "CBM" : "Dim. Weight"}</th>
                         <th className={styles.textRight}>Unit Rate</th>
                         <th className={styles.textRight}>Amount</th>
                       </tr>
@@ -393,7 +423,7 @@ function TrackResultView() {
                       <tr>
                         <td>
                           {invoice.description_of_goods || "—"}
-                          {chargeable.basis && (
+                          {!isFCL && chargeable.basis && (
                             <span className={styles.chargeNote}>
                               Charged on{" "}
                               {chargeable.basis === "dim" ? "dimensional" : "actual"} weight
@@ -410,16 +440,22 @@ function TrackResultView() {
                             chargeable.basis === "actual" ? styles.chargedCell : ""
                           }`}
                         >
-                          {formatWeight(parcel.weight, parcel.weight_unit)}
+                          {isFCL
+                            ? parcel.container_size ?? "—"
+                            : formatWeight(parcel.weight, parcel.weight_unit)}
                         </td>
                         <td
                           className={`${styles.textCenter} ${
                             chargeable.basis === "dim" ? styles.chargedCell : ""
                           }`}
                         >
-                          {formatWeight(parcel.dim_weight, parcel.weight_unit)}
+                          {isFCL
+                            ? parcel.cbm != null
+                              ? `${parcel.cbm} CBM`
+                              : "—"
+                            : formatWeight(parcel.dim_weight, parcel.weight_unit)}
                         </td>
-                        <td className={styles.textRight}>{pkr(rate)}</td>
+                        <td className={styles.textRight}>{isFCL ? "Flat rate" : pkr(rate)}</td>
                         <td className={styles.textRight}>{pkr(freightAmount)}</td>
                       </tr>
                     </tbody>
